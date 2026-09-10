@@ -272,7 +272,6 @@ class GeminiWordCorrector:
             ],
             "generationConfig": {
                 "temperature": 0.1,
-                "response_mime_type": "application/json",
             }
         }
 
@@ -292,7 +291,14 @@ class GeminiWordCorrector:
                     logger.warning("Gemini returned no candidates.")
                     return []
                 part_text = candidates[0].get("content", {}).get("parts", [{}])[0].get("text", "[]")
-                return json.loads(part_text)
+                clean_text = part_text.strip()
+                if clean_text.startswith("```"):
+                    clean_text = re.sub(r"^```(?:json)?\s*", "", clean_text)
+                    clean_text = re.sub(r"\s*```$", "", clean_text)
+                json_match = re.search(r"\[\s*\{.*\}\s*\]", clean_text, re.DOTALL)
+                if json_match:
+                    clean_text = json_match.group(0)
+                return json.loads(clean_text)
         except urllib.error.HTTPError as ex:
             error_body = ex.read().decode("utf-8") if ex.fp else str(ex)
             logger.error("Gemini API HTTP %d error: %s", ex.code, error_body)

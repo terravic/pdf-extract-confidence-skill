@@ -814,8 +814,7 @@ Account within 30 days of the invoice date.", "words": [{"word": "APEX", "confid
     const payload = {
       contents: [{ parts }],
       generationConfig: {
-        temperature: 0.1,
-        response_mime_type: "application/json"
+        temperature: 0.1
       }
     };
 
@@ -832,7 +831,15 @@ Account within 30 days of the invoice date.", "words": [{"word": "APEX", "confid
 
     const json = await resp.json();
     const rawText = json.candidates?.[0]?.content?.parts?.[0]?.text || "[]";
-    return JSON.parse(rawText);
+    let cleanText = rawText.trim();
+    if (cleanText.startsWith("```")) {
+      cleanText = cleanText.replace(/^```(?:json)?\s*/, "").replace(/\s*```$/, "");
+    }
+    const jsonMatch = cleanText.match(/\[\s*\{.*\}\s*\]/s);
+    if (jsonMatch) {
+      cleanText = jsonMatch[0];
+    }
+    return JSON.parse(cleanText);
   }
 
   // Crop high-resolution image snippet of a specific word token from page image

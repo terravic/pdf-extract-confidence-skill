@@ -86,7 +86,8 @@ Key CLI flags:
 
 Always generate the standalone dashboard file by including `--html-output <basename>_dashboard.html` in Step 2:
 1. The script bundles the HTML markup, CSS stylesheet, and extracted JSON payload into a self-contained single-file HTML dashboard that works out-of-the-box in any browser or iframe without external network requests or file uploading.
-2. The interactive UI dashboard provides:
+2. **Harness Artifact Emission (Agent Environments)**: When generating or updating the interactive HTML dashboard, you MUST emit the standalone HTML file as a user-facing artifact named `dashboard.html` (using `write_to_file` with `ArtifactMetadata: { UserFacing: true, Summary: "Interactive Evaluation Dashboard", RequestFeedback: false }`). This ensures the dashboard immediately opens and renders directly in the harness preview pane with no need to manually copy or open links in a browser.
+3. The interactive UI dashboard provides:
    - **Human-Driven Inspection**: Initial extraction displays original document text and confidence flags for human inspection without performing unprompted background AI modifications.
    - **On-Demand "Auto-Correct with Gemini"**: The human reviewer clicks the **"Auto-Correct with Gemini"** button in the dashboard header to initiate LLM analysis when desired.
    - **Staged AI Review Table (Option A - Default)**: Displays Gemini's suggested fixes, rationales, and an instant **"Apply All Suggestions"** button to minimize human-in-the-loop overhead.

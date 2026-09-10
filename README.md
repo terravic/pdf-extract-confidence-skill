@@ -442,7 +442,7 @@ Follow these simple steps:
    - How many words fell below your confidence cutoff.
    - A list of any suspicious or low-confidence words with their page numbers.
    - Any suggested corrections provided by Gemini 3.7 Flash.
-5. **Step 5: Open the Visual Dashboard (Optional)**: If you asked for a dashboard, the AI will provide a link to an interactive web page (`invoice_dashboard.html`). In this dashboard, you can visually inspect each word, adjust the threshold slider, accept AI corrections with one click, or edit words manually.
+5. **Step 5: Open the Visual Dashboard**: In agent environments and interactive preview panes, the standalone HTML dashboard can be emitted as a user-facing artifact named `dashboard.html` (`ArtifactMetadata: { UserFacing: true, Summary: "Interactive Evaluation Dashboard", RequestFeedback: false }`), allowing it to render immediately in the preview pane. In this dashboard, you can visually inspect each word, adjust the threshold slider, accept AI corrections with one click, or edit words manually.
 
 ---
 

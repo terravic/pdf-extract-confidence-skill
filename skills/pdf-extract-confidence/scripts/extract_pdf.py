@@ -794,8 +794,19 @@ def build_arg_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--llm-model",
-        default="gemini-3.7-flash",
-        help="Gemini model name for agentic correction (default: gemini-3.7-flash).",
+        default="gemini-3.8-flash",
+        help="Gemini model name for agentic correction (default: gemini-3.8-flash).",
+    )
+    parser.add_argument(
+        "--thinking-budget",
+        type=int,
+        default=2048,
+        help="Thinking budget token allocation for Gemini 3.8 Flash (default: 2048, 0 to disable).",
+    )
+    parser.add_argument(
+        "--no-preprocess-patches",
+        action="store_true",
+        help="Disable morphological sub-image patch preprocessing for form elements.",
     )
     parser.add_argument(
         "--llm-auto-apply",
@@ -839,6 +850,8 @@ def main() -> int:
                 api_key=args.gemini_api_key,
                 model=args.llm_model,
                 mock_mode=args.mock_llm,
+                thinking_budget=args.thinking_budget,
+                preprocess_patches=not args.no_preprocess_patches,
             )
             logger.info("Executing agentic LLM word correction with model: %s...", args.llm_model)
             suggestions = corrector.correct_low_confidence_tokens(output_dict, threshold=args.threshold)

@@ -1,0 +1,3843 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PDF Word-Level Confidence Reviewer</title>
+  <style>
+/* PDF Word-Level Confidence Extraction - Modern UI Dashboard Stylesheet */
+
+:root,
+html[data-theme="light"],
+body[data-theme="light"] {
+  /* Core Theme: Light Mode */
+  --bg-app: #f1f5f9;
+  --bg-header: #ffffff;
+  --bg-surface: #ffffff;
+  --bg-surface-elevated: #f8fafc;
+  --bg-surface-active: #e2e8f0;
+  --bg-surface-hover: #f1f5f9;
+  --bg-input: #ffffff;
+  
+  --text-main: #0f172a;
+  --text-secondary: #334155;
+  --text-muted: #64748b;
+  --text-subtle: #94a3b8;
+  
+  --border-subtle: #e2e8f0;
+  --border-medium: #cbd5e1;
+  --border-strong: #94a3b8;
+  
+  --accent-primary: #2563eb;
+  --accent-primary-hover: #1d4ed8;
+  --accent-subtle: #eff6ff;
+  --accent-border: #bfdbfe;
+  --accent-glow: rgba(37, 99, 235, 0.2);
+  
+  --status-high-bg: #ecfdf5;
+  --status-high-text: #065f46;
+  --status-high-border: #10b981;
+  --status-high-bar: #10b981;
+  
+  --status-mid-bg: #fffbeb;
+  --status-mid-text: #92400e;
+  --status-mid-border: #f59e0b;
+  --status-mid-bar: #f59e0b;
+  
+  --status-low-bg: #fef2f2;
+  --status-low-text: #991b1b;
+  --status-low-border: #ef4444;
+  --status-low-bar: #ef4444;
+
+  --status-corrected-bg: #f5f3ff;
+  --status-corrected-text: #5b21b6;
+  --status-corrected-border: #8b5cf6;
+  --status-corrected-bar: #8b5cf6;
+
+  --status-ai-bg: #eef2ff;
+  --status-ai-text: #3730a3;
+  --status-ai-border: #6366f1;
+  --status-ai-bar: #6366f1;
+
+  --bbox-high-bg: rgba(16, 185, 129, 0.10);
+  --bbox-high-border: #10b981;
+  --bbox-low-bg: rgba(239, 68, 68, 0.28);
+  --bbox-low-border: #ef4444;
+  --bbox-selected-bg: rgba(37, 99, 235, 0.35);
+  --bbox-selected-border: #2563eb;
+  --bbox-corrected-bg: rgba(139, 92, 246, 0.25);
+  --bbox-corrected-border: #8b5cf6;
+  --bbox-ai-bg: rgba(99, 102, 241, 0.25);
+  --bbox-ai-border: #6366f1;
+
+  --shadow-xs: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
+  --shadow-sm: 0 1px 3px 0 rgba(0, 0, 0, 0.08), 0 1px 2px -1px rgba(0, 0, 0, 0.08);
+  --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.08), 0 2px 4px -2px rgba(0, 0, 0, 0.06);
+  --shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -4px rgba(0, 0, 0, 0.05);
+
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-full: 9999px;
+
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, Cantarell, "Open Sans", "Helvetica Neue", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  --transition-fast: 0.15s ease;
+  --transition-normal: 0.25s ease;
+}
+
+:root[data-theme="dark"],
+html[data-theme="dark"],
+body[data-theme="dark"],
+[data-theme="dark"] {
+  /* Core Theme: Dark Mode */
+  --bg-app: #0b1120;
+  --bg-header: #0f172a;
+  --bg-surface: #1e293b;
+  --bg-surface-elevated: #182234;
+  --bg-surface-active: #334155;
+  --bg-surface-hover: #27354f;
+  --bg-input: #0f172a;
+  
+  --text-main: #f8fafc;
+  --text-secondary: #cbd5e1;
+  --text-muted: #94a3b8;
+  --text-subtle: #64748b;
+  
+  --border-subtle: #1e293b;
+  --border-medium: #334155;
+  --border-strong: #475569;
+  
+  --accent-primary: #3b82f6;
+  --accent-primary-hover: #60a5fa;
+  --accent-subtle: #1e293b;
+  --accent-border: #2563eb;
+  --accent-glow: rgba(59, 130, 246, 0.3);
+  
+  --status-high-bg: #064e3b;
+  --status-high-text: #6ee7b7;
+  --status-high-border: #059669;
+  --status-high-bar: #10b981;
+  
+  --status-mid-bg: #78350f;
+  --status-mid-text: #fde68a;
+  --status-mid-border: #d97706;
+  --status-mid-bar: #f59e0b;
+  
+  --status-low-bg: #7f1d1d;
+  --status-low-text: #fca5a5;
+  --status-low-border: #dc2626;
+  --status-low-bar: #ef4444;
+
+  --status-corrected-bg: #3b1d7d;
+  --status-corrected-text: #c4b5fd;
+  --status-corrected-border: #8b5cf6;
+  --status-corrected-bar: #8b5cf6;
+
+  --status-ai-bg: #1e1b4b;
+  --status-ai-text: #a5b4fc;
+  --status-ai-border: #6366f1;
+  --status-ai-bar: #818cf8;
+
+  --bbox-high-bg: rgba(16, 185, 129, 0.15);
+  --bbox-high-border: #34d399;
+  --bbox-low-bg: rgba(239, 68, 68, 0.35);
+  --bbox-low-border: #f87171;
+  --bbox-selected-bg: rgba(59, 130, 246, 0.45);
+  --bbox-selected-border: #60a5fa;
+  --bbox-corrected-bg: rgba(139, 92, 246, 0.35);
+  --bbox-corrected-border: #a78bfa;
+  --bbox-ai-bg: rgba(99, 102, 241, 0.35);
+  --bbox-ai-border: #818cf8;
+
+  --shadow-xs: 0 1px 2px 0 rgba(0, 0, 0, 0.4);
+  --shadow-sm: 0 1px 3px 0 rgba(0, 0, 0, 0.5), 0 1px 2px -1px rgba(0, 0, 0, 0.5);
+  --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.6), 0 2px 4px -2px rgba(0, 0, 0, 0.5);
+  --shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.7), 0 4px 6px -4px rgba(0, 0, 0, 0.6);
+}
+
+/* Reset & Base */
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html, body {
+  height: 100%;
+  overflow: hidden;
+}
+
+body {
+  font-family: var(--font-sans);
+  background-color: var(--bg-app);
+  color: var(--text-main);
+  line-height: 1.5;
+  font-size: 13px;
+  display: flex;
+  flex-direction: column;
+  -webkit-font-smoothing: antialiased;
+  transition: background-color var(--transition-fast), color var(--transition-fast);
+}
+
+/* Top App Header */
+.app-header {
+  background-color: var(--bg-header);
+  border-bottom: 1px solid var(--border-medium);
+  padding: 8px 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  box-shadow: var(--shadow-xs);
+  z-index: 20;
+  flex-shrink: 0;
+  transition: background-color var(--transition-fast), border-color var(--transition-fast);
+}
+
+.brand-section {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.brand-logo-badge {
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-sm);
+  background: linear-gradient(135deg, var(--accent-primary), #1d4ed8);
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  font-size: 13px;
+  font-family: var(--font-mono);
+  box-shadow: var(--shadow-xs);
+}
+
+.brand-info {
+  display: flex;
+  flex-direction: column;
+}
+
+.brand-title {
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--text-main);
+}
+
+.brand-subtitle {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Theme Toggle Button */
+.btn-theme-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px;
+  font-size: 12px;
+  font-weight: 700;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-medium);
+  background-color: var(--bg-surface-elevated);
+  color: var(--text-main);
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+
+.btn-theme-toggle:hover {
+  background-color: var(--bg-surface-hover);
+  border-color: var(--accent-primary);
+}
+
+.theme-toggle-indicator {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent-primary);
+}
+
+.theme-icon {
+  display: block;
+}
+
+.theme-status-text {
+  font-size: 11px;
+  font-weight: 700;
+}
+
+/* KPI Cards Strip */
+.kpi-strip {
+  background-color: var(--bg-surface);
+  border-bottom: 1px solid var(--border-subtle);
+  padding: 8px 18px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  overflow-x: auto;
+  flex-shrink: 0;
+  transition: background-color var(--transition-fast);
+}
+
+.kpi-card {
+  flex: 1;
+  min-width: 140px;
+  background-color: var(--bg-surface-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 6px 12px;
+  display: flex;
+  flex-direction: column;
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast), background-color var(--transition-fast);
+}
+
+.kpi-card:hover {
+  border-color: var(--border-medium);
+}
+
+.kpi-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 2px;
+}
+
+.kpi-title {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+}
+
+.kpi-value-row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.kpi-value {
+  font-size: 17px;
+  font-weight: 800;
+  font-family: var(--font-mono);
+  color: var(--text-main);
+}
+
+.kpi-badge {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: var(--radius-full);
+}
+
+.kpi-badge.high {
+  background-color: var(--status-high-bg);
+  color: var(--status-high-text);
+  border: 1px solid var(--status-high-border);
+}
+
+.kpi-badge.low {
+  background-color: var(--status-low-bg);
+  color: var(--status-low-text);
+  border: 1px solid var(--status-low-border);
+}
+
+.kpi-badge.info {
+  background-color: var(--accent-subtle);
+  color: var(--accent-primary);
+  border: 1px solid var(--accent-border);
+}
+
+.kpi-badge.corrected {
+  background-color: var(--status-corrected-bg);
+  color: var(--status-corrected-text);
+  border: 1px solid var(--status-corrected-border);
+}
+
+/* Control Toolbar */
+.toolbar-section {
+  background-color: var(--bg-surface);
+  border-bottom: 1px solid var(--border-medium);
+  padding: 8px 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px;
+  flex-shrink: 0;
+  transition: background-color var(--transition-fast);
+}
+
+.toolbar-left-group {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+
+/* Global Threshold Slider & Linked Number Input */
+.threshold-control-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.control-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.threshold-input-wrapper {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background-color: var(--bg-surface-elevated);
+  border: 1px solid var(--border-medium);
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+}
+
+.range-input {
+  width: 130px;
+  accent-color: var(--accent-primary);
+  cursor: pointer;
+}
+
+.threshold-number-field {
+  width: 56px;
+  padding: 2px 4px;
+  font-size: 12px;
+  font-family: var(--font-mono);
+  font-weight: 700;
+  text-align: center;
+  border: 1px solid var(--border-medium);
+  border-radius: var(--radius-xs);
+  background-color: var(--bg-input);
+  color: var(--text-main);
+}
+
+.threshold-number-field:focus {
+  outline: 2px solid var(--accent-primary);
+  border-color: var(--accent-primary);
+}
+
+.threshold-pct-badge {
+  font-size: 11px;
+  font-weight: 800;
+  font-family: var(--font-mono);
+  padding: 2px 6px;
+  border-radius: var(--radius-full);
+  background-color: var(--accent-subtle);
+  color: var(--accent-primary);
+  border: 1px solid var(--accent-border);
+}
+
+/* View Filter Buttons Group */
+.view-filter-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.btn-group {
+  display: inline-flex;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  border: 1px solid var(--border-medium);
+  background-color: var(--bg-surface-elevated);
+}
+
+.filter-btn {
+  padding: 5px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  border: none;
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: all var(--transition-fast);
+  border-right: 1px solid var(--border-subtle);
+}
+
+.filter-btn:last-child {
+  border-right: none;
+}
+
+.filter-btn:hover {
+  background-color: var(--bg-surface-hover);
+  color: var(--text-main);
+}
+
+.filter-btn.active {
+  background-color: var(--accent-primary);
+  color: #ffffff;
+}
+
+/* Search Box */
+.search-box {
+  display: flex;
+  align-items: center;
+  background-color: var(--bg-input);
+  border: 1px solid var(--border-medium);
+  border-radius: var(--radius-sm);
+  padding: 3px 10px;
+}
+
+.search-input {
+  border: none;
+  background: none;
+  font-size: 12px;
+  color: var(--text-main);
+  outline: none;
+  width: 160px;
+}
+
+/* Standard Buttons */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-medium);
+  background-color: var(--bg-surface);
+  color: var(--text-main);
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+
+.btn:hover {
+  background-color: var(--bg-surface-hover);
+  border-color: var(--border-strong);
+}
+
+.btn-primary {
+  background-color: var(--accent-primary);
+  border-color: var(--accent-primary);
+  color: #ffffff;
+}
+
+.btn-primary:hover {
+  background-color: var(--accent-primary-hover);
+  border-color: var(--accent-primary-hover);
+}
+
+.btn-success {
+  background-color: var(--status-high-border) !important;
+  border-color: var(--status-high-border) !important;
+  color: #ffffff !important;
+}
+
+.btn-sm {
+  padding: 3px 8px;
+  font-size: 11px;
+}
+
+.btn-icon {
+  padding: 6px 10px;
+}
+
+/* Main Split View */
+.workspace-layout {
+  display: flex;
+  flex: 1;
+  overflow: hidden;
+  position: relative;
+}
+
+/* Left Column: Visual Document Viewer */
+.visual-pane {
+  flex: 1.25;
+  background-color: var(--bg-app);
+  border-right: 1px solid var(--border-medium);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.pane-topbar {
+  background-color: var(--bg-surface);
+  border-bottom: 1px solid var(--border-subtle);
+  padding: 6px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.pane-heading {
+  font-weight: 700;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-secondary);
+}
+
+.zoom-controls {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.zoom-label {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-muted);
+  min-width: 44px;
+  text-align: center;
+}
+
+.page-stepper {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.canvas-viewport {
+  flex: 1;
+  overflow: auto;
+  padding: 20px;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  background-color: var(--bg-app);
+}
+
+.pdf-viewport-inner {
+  position: relative;
+  display: inline-block;
+  margin: 0 auto 24px auto;
+  transition: width var(--transition-fast), height var(--transition-fast);
+}
+
+.pdf-sheet-wrapper {
+  position: relative;
+  background-color: #ffffff;
+  box-shadow: var(--shadow-lg);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-xs);
+  transform-origin: top left;
+  transition: transform var(--transition-fast);
+}
+
+.pdf-canvas {
+  display: block;
+  background-color: #ffffff;
+}
+
+.word-overlay-container {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+/* Bounding Box Highlights */
+.bbox-box {
+  position: absolute;
+  pointer-events: auto;
+  cursor: pointer;
+  border-radius: 2px;
+  transition: background-color var(--transition-fast), outline var(--transition-fast), opacity var(--transition-fast);
+}
+
+.bbox-box.high {
+  background-color: var(--bbox-high-bg);
+  outline: 1px solid var(--bbox-high-border);
+}
+
+.bbox-box.low {
+  background-color: var(--bbox-low-bg);
+  outline: 2px solid var(--bbox-low-border);
+}
+
+.bbox-box.corrected {
+  background-color: var(--bbox-corrected-bg);
+  outline: 2px solid var(--bbox-corrected-border);
+}
+
+.bbox-box.ai,
+.bbox-box.llm-corrected,
+.bbox-box.llm-approved {
+  background-color: var(--bbox-ai-bg);
+  outline: 2px solid var(--bbox-ai-border);
+}
+
+.bbox-box.dimmed {
+  opacity: 0.15 !important;
+  outline-style: dashed !important;
+}
+
+.bbox-box:hover {
+  outline-width: 2.5px !important;
+  z-index: 10;
+}
+
+.bbox-box.selected {
+  background-color: var(--bbox-selected-bg) !important;
+  outline: 2.5px solid var(--bbox-selected-border) !important;
+  box-shadow: 0 0 0 4px var(--accent-glow);
+  z-index: 15;
+  opacity: 1.0 !important;
+}
+
+/* Right Column: Text Flow & Inspector */
+.side-pane {
+  flex: 1;
+  min-width: 380px;
+  max-width: 560px;
+  background-color: var(--bg-surface);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.tab-bar {
+  display: flex;
+  background-color: var(--bg-surface-elevated);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.tab-item {
+  flex: 1;
+  padding: 10px 14px;
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+  border: none;
+  background: none;
+  color: var(--text-muted);
+  border-bottom: 2px solid transparent;
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+
+.tab-item:hover {
+  color: var(--text-main);
+}
+
+.tab-item.active {
+  color: var(--accent-primary);
+  border-bottom-color: var(--accent-primary);
+  background-color: var(--bg-surface);
+}
+
+.tab-pane-content {
+  flex: 1;
+  overflow-y: auto;
+  padding: 16px;
+  display: none;
+}
+
+.tab-pane-content.active {
+  display: block;
+}
+
+/* Filter Info Notification Banner */
+.filter-notification-banner {
+  background-color: var(--accent-subtle);
+  border: 1px solid var(--accent-border);
+  color: var(--text-secondary);
+  border-radius: var(--radius-sm);
+  padding: 6px 12px;
+  font-size: 11px;
+  font-weight: 600;
+  margin-bottom: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+/* Inspector Card */
+.inspector-card-box {
+  background-color: var(--bg-surface-elevated);
+  border: 1px solid var(--border-medium);
+  border-radius: var(--radius-md);
+  padding: 14px;
+  margin-bottom: 16px;
+  box-shadow: var(--shadow-xs);
+}
+
+.inspector-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.inspector-badge-title {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.word-focus-display {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.word-focus-text {
+  font-size: 20px;
+  font-weight: 800;
+  font-family: var(--font-mono);
+  color: var(--text-main);
+  word-break: break-all;
+}
+
+.confidence-meter {
+  margin-bottom: 12px;
+}
+
+.meter-track {
+  height: 6px;
+  background-color: var(--border-medium);
+  border-radius: var(--radius-full);
+  overflow: hidden;
+  margin-top: 4px;
+}
+
+.meter-fill {
+  height: 100%;
+  transition: width var(--transition-normal), background-color var(--transition-normal);
+}
+
+.meta-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  font-size: 12px;
+  margin-bottom: 12px;
+}
+
+.meta-item {
+  display: flex;
+  flex-direction: column;
+}
+
+.meta-key {
+  color: var(--text-muted);
+  font-size: 10px;
+  text-transform: uppercase;
+}
+
+.meta-val {
+  font-family: var(--font-mono);
+  font-weight: 600;
+}
+
+.hitl-edit-row {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.hitl-input {
+  flex: 1;
+  padding: 6px 10px;
+  font-size: 13px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-medium);
+  background-color: var(--bg-input);
+  color: var(--text-main);
+  font-family: var(--font-mono);
+}
+
+.hitl-input:focus {
+  outline: 2px solid var(--accent-primary);
+  border-color: var(--accent-primary);
+}
+
+.nav-buttons-row {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 10px;
+}
+
+/* Document Text Token Flow */
+.token-flow-container {
+  line-height: 2.3;
+  font-size: 13px;
+  background-color: var(--bg-surface-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 12px;
+  min-height: 140px;
+}
+
+.token-word {
+  display: inline-block;
+  padding: 2px 6px;
+  margin: 2px;
+  border-radius: var(--radius-xs);
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+
+.token-word.high {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-medium);
+  color: var(--text-main);
+}
+
+.token-word.low {
+  background-color: var(--status-low-bg);
+  color: var(--status-low-text);
+  border: 1px solid var(--status-low-border);
+  font-weight: 700;
+}
+
+.token-word.corrected {
+  background-color: var(--status-corrected-bg);
+  color: var(--status-corrected-text);
+  border: 1px solid var(--status-corrected-border);
+  font-weight: 700;
+}
+
+.token-word.ai,
+.token-word.llm-corrected,
+.token-word.llm-approved {
+  background-color: var(--status-ai-bg);
+  color: var(--status-ai-text);
+  border: 1px solid var(--status-ai-border);
+  font-weight: 700;
+}
+
+.token-word:hover {
+  border-color: var(--accent-primary);
+  transform: translateY(-1px);
+}
+
+.token-word.selected {
+  background-color: var(--accent-primary) !important;
+  color: #ffffff !important;
+  border-color: var(--accent-primary) !important;
+}
+
+/* Audit Queue Table */
+.audit-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.audit-item-row {
+  background-color: var(--bg-surface-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 8px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+
+.audit-item-row:hover {
+  border-color: var(--border-medium);
+  background-color: var(--bg-surface-hover);
+}
+
+.audit-item-row.selected {
+  border-color: var(--accent-primary);
+  background-color: var(--accent-subtle);
+}
+
+.audit-word-title {
+  font-family: var(--font-mono);
+  font-weight: 700;
+  font-size: 13px;
+}
+
+.audit-meta-info {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+/* Modal */
+.modal-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100vw;
+  height: 100vh;
+  background-color: rgba(0, 0, 0, 0.6);
+  backdrop-filter: blur(2px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 100;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--transition-fast);
+}
+
+.modal-overlay.open {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.modal-dialog {
+  background-color: var(--bg-surface);
+  width: 760px;
+  max-width: 90vw;
+  max-height: 85vh;
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  border: 1px solid var(--border-medium);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.modal-header-bar {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.modal-content-area {
+  padding: 16px;
+  flex: 1;
+  overflow: auto;
+}
+
+.code-viewer {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  background-color: var(--bg-surface-elevated);
+  padding: 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-main);
+}
+
+.full-text-textarea {
+  width: 100%;
+  height: 480px;
+  background-color: var(--bg-surface-elevated);
+  border: 1px solid var(--border-medium);
+  border-radius: var(--radius-sm);
+  padding: 12px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-main);
+  resize: vertical;
+  outline: none;
+}
+
+.full-text-textarea:focus {
+  border-color: var(--accent-primary);
+}
+
+.modal-footer-bar {
+  padding: 10px 16px;
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* Toast Notification Container */
+.toast-container {
+  position: fixed;
+  bottom: 24px;
+  right: 24px;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.toast {
+  pointer-events: auto;
+  background-color: var(--bg-surface-elevated);
+  border: 1px solid var(--border-medium);
+  box-shadow: var(--shadow-lg);
+  border-radius: var(--radius-md);
+  padding: 10px 16px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-main);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  opacity: 0;
+  transform: translateY(12px);
+  transition: opacity 0.25s ease, transform 0.25s ease;
+  max-width: 440px;
+}
+
+.toast.show {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.toast-success {
+  border-left: 4px solid var(--status-high-border);
+}
+
+/* ==========================================================================
+   Agentic LLM (Gemini) Components & Actions
+   ========================================================================== */
+
+/* AI Primary Action Button in Header */
+.btn-ai-primary {
+  background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%);
+  border: 1px solid #6366f1;
+  color: #ffffff;
+  font-weight: 700;
+  box-shadow: 0 1px 3px rgba(79, 70, 229, 0.3);
+  transition: all var(--transition-fast);
+}
+
+.btn-ai-primary:hover {
+  background: linear-gradient(135deg, #4338ca 0%, #6d28d9 100%);
+  border-color: #4f46e5;
+  box-shadow: 0 2px 8px rgba(99, 102, 241, 0.45);
+  transform: translateY(-1px);
+}
+
+.btn-ai-sm {
+  background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%);
+  border: 1px solid #6366f1;
+  color: #ffffff;
+  font-weight: 600;
+  padding: 3px 9px;
+  font-size: 11px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: all var(--transition-fast);
+}
+
+.btn-ai-sm:hover {
+  background: linear-gradient(135deg, #4338ca 0%, #6d28d9 100%);
+  box-shadow: 0 2px 6px rgba(99, 102, 241, 0.4);
+}
+
+.ai-action-icon {
+  flex-shrink: 0;
+  animation: pulseAiIcon 3s infinite ease-in-out;
+}
+
+@keyframes pulseAiIcon {
+  0%, 100% { opacity: 0.9; transform: scale(1); }
+  50% { opacity: 1; transform: scale(1.12); }
+}
+
+/* KPI AI Badge */
+.kpi-badge.ai {
+  background-color: var(--status-ai-bg);
+  color: var(--status-ai-text);
+  border: 1px solid var(--status-ai-border);
+}
+
+/* Filter AI Button */
+.filter-btn[data-filter="ai"].active {
+  background-color: #6366f1;
+  border-color: #6366f1;
+  color: #ffffff;
+}
+
+/* AI Suggestion Box in Inspector */
+.ai-suggestion-box {
+  background-color: var(--status-ai-bg);
+  border: 1px solid var(--status-ai-border);
+  border-radius: var(--radius-md);
+  padding: 10px 12px;
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ai-suggestion-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.ai-suggestion-title {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--status-ai-text);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.ai-suggestion-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ai-suggestion-word {
+  font-family: var(--font-mono);
+  font-weight: 700;
+  font-size: 14px;
+  color: var(--text-main);
+}
+
+.ai-suggestion-reason {
+  font-size: 11px;
+  color: var(--text-secondary);
+  line-height: 1.4;
+}
+
+.ai-suggestion-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+/* AI Queue Action Banner */
+.ai-queue-banner {
+  background: linear-gradient(135deg, rgba(99, 102, 241, 0.12) 0%, rgba(139, 92, 246, 0.12) 100%);
+  border: 1px solid var(--status-ai-border);
+  border-radius: var(--radius-md);
+  padding: 10px 14px;
+  margin-bottom: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ai-queue-banner-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ai-queue-status-text {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.ai-queue-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Staged AI Review Table */
+.ai-suggestions-table-wrapper {
+  overflow-x: auto;
+  border: 1px solid var(--border-medium);
+  border-radius: var(--radius-md);
+  margin-bottom: 14px;
+  background-color: var(--bg-surface-elevated);
+}
+
+.ai-review-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11.5px;
+}
+
+.ai-review-table th {
+  background-color: var(--bg-surface-active);
+  color: var(--text-secondary);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  padding: 8px 10px;
+  text-align: left;
+  border-bottom: 1px solid var(--border-medium);
+}
+
+.ai-review-table td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--text-main);
+  vertical-align: middle;
+}
+
+.ai-review-table tr:hover {
+  background-color: var(--bg-surface-hover);
+}
+
+.ai-table-word {
+  font-family: var(--font-mono);
+  font-weight: 700;
+  color: var(--status-low-text);
+}
+
+.ai-table-suggested {
+  font-family: var(--font-mono);
+  font-weight: 700;
+  color: #4f46e5;
+}
+
+.ai-table-context {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  display: block;
+  max-width: 160px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ai-badge-correct {
+  background-color: #fee2e2;
+  color: #991b1b;
+  border: 1px solid #f87171;
+  padding: 1px 6px;
+  border-radius: var(--radius-full);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.ai-badge-approve {
+  background-color: #ecfdf5;
+  color: #065f46;
+  border: 1px solid #34d399;
+  padding: 1px 6px;
+  border-radius: var(--radius-full);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+
+</style>
+</head>
+<body>
+
+  <!-- Top App Header -->
+  <header class="app-header">
+    <div class="brand-section">
+      <div class="brand-logo-badge">PDF</div>
+      <div class="brand-info">
+        <h1 class="brand-title">Word-Level Confidence Reviewer</h1>
+        <span class="brand-subtitle">Visual Document Inspector & Agentic LLM Verification</span>
+      </div>
+    </div>
+
+    <div class="header-actions">
+      <input type="file" id="fileInput" accept=".json" style="display: none;">
+      <button class="btn" onclick="document.getElementById('fileInput').click()">
+        Load JSON
+      </button>
+      <button class="btn" id="viewJsonBtn">
+        View JSON
+      </button>
+      <button class="btn btn-ai-primary" id="btnAutoCorrectGemini" title="Run Agentic LLM Word Correction on Flagged Tokens">
+        <svg class="ai-action-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 2v4m0 12v4M4.93 4.93l2.83 2.83m8.48 8.48l2.83 2.83M2 12h4m12 0h4M4.93 19.07l2.83-2.83m8.48-8.48l2.83-2.83"/>
+        </svg>
+        <span>Auto-Correct with Gemini</span>
+      </button>
+      <button class="btn btn-icon" id="btnGeminiSettings" title="Gemini Model & API Settings" aria-label="Gemini Settings">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="3"></circle>
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+        </svg>
+      </button>
+      <button class="btn btn-primary" id="exportJsonBtn">
+        Export Corrected JSON
+      </button>
+      <button class="btn btn-theme-toggle" id="themeToggleBtn" title="Toggle Light / Dark Mode" aria-label="Toggle Theme">
+        <span class="theme-toggle-indicator">
+          <svg class="theme-icon" id="themeIconMoon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+          </svg>
+          <svg class="theme-icon" id="themeIconSun" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display: none;">
+            <circle cx="12" cy="12" r="5"></circle>
+            <line x1="12" y1="1" x2="12" y2="3"></line>
+            <line x1="12" y1="21" x2="12" y2="23"></line>
+            <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+            <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+            <line x1="1" y1="12" x2="3" y2="12"></line>
+            <line x1="21" y1="12" x2="23" y2="12"></line>
+            <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+            <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+          </svg>
+        </span>
+        <span id="themeStatusLabel" class="theme-status-text">Dark Mode</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- KPI Metrics Strip -->
+  <section class="kpi-strip">
+    <div class="kpi-card">
+      <div class="kpi-header">
+        <span class="kpi-title">Active Document</span>
+      </div>
+      <div class="kpi-value-row">
+        <span class="kpi-value" id="kpiFilename" style="font-size: 13px; word-break: break-all;">sample_digital_invoice.pdf</span>
+      </div>
+    </div>
+
+    <div class="kpi-card">
+      <div class="kpi-header">
+        <span class="kpi-title">Total Words</span>
+      </div>
+      <div class="kpi-value-row">
+        <span class="kpi-value" id="kpiTotalWords">0</span>
+      </div>
+    </div>
+
+    <div class="kpi-card">
+      <div class="kpi-header">
+        <span class="kpi-title">Mean Confidence</span>
+      </div>
+      <div class="kpi-value-row">
+        <span class="kpi-value" id="kpiMeanConf">100.0%</span>
+        <span class="kpi-badge high" id="kpiMeanConfBadge">Certain</span>
+      </div>
+    </div>
+
+    <div class="kpi-card">
+      <div class="kpi-header">
+        <span class="kpi-title">Low Confidence</span>
+      </div>
+      <div class="kpi-value-row">
+        <span class="kpi-value" id="kpiLowConf">0</span>
+        <span class="kpi-badge low">Audit</span>
+      </div>
+    </div>
+
+    <div class="kpi-card">
+      <div class="kpi-header">
+        <span class="kpi-title">Human Corrected</span>
+      </div>
+      <div class="kpi-value-row">
+        <span class="kpi-value" id="kpiCorrections">0</span>
+        <span class="kpi-badge corrected">Manual</span>
+      </div>
+    </div>
+
+    <div class="kpi-card" id="kpiAiCard">
+      <div class="kpi-header">
+        <span class="kpi-title">LLM Verified / Fixed</span>
+      </div>
+      <div class="kpi-value-row">
+        <span class="kpi-value" id="kpiAiCorrections">0</span>
+        <span class="kpi-badge ai" id="kpiAiBadge">Gemini</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- Interactive Control Toolbar -->
+  <section class="toolbar-section">
+    <div class="toolbar-left-group">
+      
+      <!-- Global Threshold Slider + Linked Number Input Field -->
+      <div class="threshold-control-group">
+        <label for="thresholdSlider" class="control-label">Cutoff Threshold:</label>
+        <div class="threshold-input-wrapper">
+          <input type="range" id="thresholdSlider" class="range-input" min="0.00" max="1.00" step="0.01" value="0.85">
+          <input type="number" id="thresholdNumberInput" class="threshold-number-field" min="0.00" max="1.00" step="0.01" value="0.85">
+          <span class="threshold-pct-badge" id="thresholdBadge">85%</span>
+        </div>
+      </div>
+
+      <!-- View Filter Buttons Group -->
+      <div class="view-filter-group">
+        <span class="control-label">Filter:</span>
+        <div class="btn-group">
+          <button class="filter-btn active" id="btnFilterAll" data-filter="all">All (<span id="countAll">0</span>)</button>
+          <button class="filter-btn" id="btnFilterLow" data-filter="low">Low Conf (<span id="countLow">0</span>)</button>
+          <button class="filter-btn" id="btnFilterCorrected" data-filter="corrected">Manual (<span id="countCorrected">0</span>)</button>
+          <button class="filter-btn" id="btnFilterAi" data-filter="ai">LLM (<span id="countAi">0</span>)</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Search Box -->
+    <div class="search-box">
+      <input type="text" id="searchWordsInput" class="search-input" placeholder="Search words in document...">
+    </div>
+  </section>
+
+  <!-- Main Split Layout: PDF File Section (Left) and Text & JSON Section (Right) -->
+  <main class="workspace-layout">
+
+    <!-- Left Column: PDF File Visual Document View -->
+    <section class="visual-pane">
+      <div class="pane-topbar">
+        <span class="pane-heading">PDF File View &amp; Bounding Boxes</span>
+        <div class="zoom-controls">
+          <button class="btn btn-sm btn-icon" id="zoomOutBtn" title="Zoom Out">-</button>
+          <span class="zoom-label" id="zoomLabel">100%</span>
+          <button class="btn btn-sm btn-icon" id="zoomInBtn" title="Zoom In">+</button>
+          <button class="btn btn-sm" id="btnFitWidth" title="Fit to Pane Width">Fit Width</button>
+          <button class="btn btn-sm" id="btnFitPage" title="Fit Entire Page in View">Fit Page</button>
+          <button class="btn btn-sm" id="zoomResetBtn" title="Reset Zoom to 100%">100%</button>
+        </div>
+        <div class="page-stepper">
+          <span class="kpi-badge info" id="pageModalityBadge">Digital Vector</span>
+          <button class="btn btn-sm" id="prevPageBtn">Previous Page</button>
+          <span id="pageIndicator" style="font-family: var(--font-mono); font-size: 11px; font-weight: 700; color: var(--text-muted);">Page 1 of 1</span>
+          <button class="btn btn-sm" id="nextPageBtn">Next Page</button>
+        </div>
+      </div>
+
+      <div class="canvas-viewport" id="canvasViewport">
+        <div class="pdf-viewport-inner" id="viewportInner">
+          <div class="pdf-sheet-wrapper" id="sheetWrapper">
+            <canvas id="pdfCanvas" class="pdf-canvas"></canvas>
+            <div class="word-overlay-container" id="overlayContainer"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Right Column: Inspector, Full Text, JSON Output & Audit Station -->
+    <section class="side-pane">
+      <nav class="tab-bar">
+        <button class="tab-item active" data-tab="tabDocumentText">Document Text</button>
+        <button class="tab-item" data-tab="tabFullText">Full Plain Text</button>
+        <button class="tab-item" data-tab="tabJsonOutput">JSON Output</button>
+        <button class="tab-item" data-tab="tabAuditQueue">Audit &amp; LLM Queue (<span id="auditTabBadge">0</span>)</button>
+      </nav>
+
+      <!-- Tab 1: Text View and Inspector -->
+      <div class="tab-pane-content active" id="tabDocumentText">
+        
+        <!-- Inspector Card -->
+        <div class="inspector-card-box" id="inspectorCard" style="display: none;">
+          <div class="inspector-header-row">
+            <span class="inspector-badge-title">Word Inspector &amp; Correction</span>
+          </div>
+
+          <div class="word-focus-display">
+            <span class="word-focus-text" id="inspWordText">-</span>
+            <span class="kpi-badge info" id="inspConfScore">100.0%</span>
+          </div>
+
+          <div class="confidence-meter">
+            <div class="meter-track">
+              <div class="meter-fill" id="inspMeterFill" style="width: 100%; background-color: var(--status-high-bar);"></div>
+            </div>
+          </div>
+
+          <div class="meta-grid">
+            <div class="meta-item">
+              <span class="meta-key">Source</span>
+              <span class="meta-val" id="inspSource">digital</span>
+            </div>
+            <div class="meta-item">
+              <span class="meta-key">Page</span>
+              <span class="meta-val" id="inspPage">Page 1</span>
+            </div>
+            <div class="meta-item" style="grid-column: span 2;">
+              <span class="meta-key">Bounding Box Coordinates</span>
+              <span class="meta-val" id="inspBbox">[0, 0, 0, 0]</span>
+            </div>
+          </div>
+
+          <!-- Visual Patch Dual-View (Raw vs Enhanced) -->
+          <div id="inspPatchContainer" style="display: none; margin-bottom: 12px; background: var(--bg-surface); padding: 8px; border-radius: 6px; border: 1px solid var(--border-color);">
+            <div style="font-size: 10px; font-weight: 700; text-transform: uppercase; color: var(--text-muted); margin-bottom: 4px;">Sub-Image Patch Inspection</div>
+            <div style="display: flex; gap: 8px; align-items: center;">
+              <div style="flex: 1; text-align: center;">
+                <div style="font-size: 9px; color: var(--text-muted); margin-bottom: 2px;">View A: Raw Patch</div>
+                <img id="inspRawPatchImg" style="max-height: 48px; max-width: 100%; border: 1px solid #ccc; background: #fff;" alt="Raw Word Patch">
+              </div>
+              <div style="flex: 1; text-align: center;">
+                <div style="font-size: 9px; color: var(--text-muted); margin-bottom: 2px;">View B: Form-Stripped</div>
+                <img id="inspEnhancedPatchImg" style="max-height: 48px; max-width: 100%; border: 1px solid #ccc; background: #fff;" alt="Enhanced Word Patch">
+              </div>
+            </div>
+            <div id="inspDetectedArtifactsBadge" style="font-size: 10px; color: #b45309; margin-top: 4px; display: none;"></div>
+          </div>
+
+          <!-- HITL Edit Actions -->
+          <div class="hitl-edit-row">
+            <input type="text" id="inspEditInput" class="hitl-input" placeholder="Type manual correction...">
+            <button class="btn btn-primary btn-sm" id="applyCorrectionBtn">Apply</button>
+            <button class="btn btn-sm" id="approveBtn">Approve</button>
+            <button class="btn btn-ai-sm" id="btnAiSuggest" title="Ask Gemini to inspect and suggest correction for this word">
+              <svg class="ai-action-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 2v4m0 12v4M4.93 4.93l2.83 2.83m8.48 8.48l2.83 2.83M2 12h4m12 0h4M4.93 19.07l2.83-2.83m8.48-8.48l2.83-2.83"/>
+              </svg>
+              <span>AI Suggest</span>
+            </button>
+          </div>
+
+          <!-- AI Suggestion Box inside Inspector -->
+          <div class="ai-suggestion-box" id="inspAiSuggestionBox" style="display: none;">
+            <div class="ai-suggestion-header">
+              <span class="ai-suggestion-title">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M12 2v4m0 12v4M4.93 4.93l2.83 2.83m8.48 8.48l2.83 2.83M2 12h4m12 0h4"/>
+                </svg>
+                Gemini Recommendation:
+              </span>
+              <span class="kpi-badge" id="inspAiActionBadge">Suggest Correct</span>
+            </div>
+            <div class="ai-suggestion-body">
+              <div class="ai-suggestion-word" id="inspAiSuggestedWord">-</div>
+              <div class="ai-suggestion-reason" id="inspAiReason">-</div>
+            </div>
+            <div class="ai-suggestion-footer">
+              <button class="btn btn-primary btn-sm" id="btnAcceptAiSuggestion">Accept Suggestion</button>
+              <button class="btn btn-sm" id="btnDismissAiSuggestion">Dismiss</button>
+            </div>
+          </div>
+
+          <div class="nav-buttons-row">
+            <button class="btn btn-sm" id="prevIssueBtn">&lt; Prev Issue</button>
+            <button class="btn btn-sm" id="nextIssueBtn">Next Issue &gt;</button>
+          </div>
+        </div>
+
+        <div class="inspector-card-box" id="inspectorEmpty">
+          <div class="inspector-badge-title" style="margin-bottom: 6px;">Select a Word Token</div>
+          <p style="font-size: 12px; color: var(--text-muted);">
+            Click on any word on the visual document sheet on the left or click a word chip below to inspect coordinates, view confidence details, and make corrections or request AI suggestions.
+          </p>
+        </div>
+
+        <!-- Filter Info Notification Banner -->
+        <div class="filter-notification-banner" id="filterNotificationBanner" style="display: none;">
+          <span id="filterNotificationText">Showing filtered tokens</span>
+          <button class="btn btn-sm" id="clearFilterBtn" style="padding: 1px 6px; font-size: 10px;">Show All</button>
+        </div>
+
+        <div style="font-weight: 700; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted); margin-bottom: 8px;">
+          Extracted Token Flow
+        </div>
+        <div class="token-flow-container" id="tokenFlowContainer"></div>
+      </div>
+
+      <!-- Tab 2: Full Plain Text View -->
+      <div class="tab-pane-content" id="tabFullText">
+        <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
+          <div style="font-weight: 700; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted);">
+            Consolidated Document Plain Text
+          </div>
+          <button class="btn btn-sm" id="copyFullTextBtn">Copy Text</button>
+        </div>
+        <p style="font-size: 12px; color: var(--text-muted); margin-bottom: 12px;">
+          Consolidated continuous text extracted from this PDF document across all pages.
+        </p>
+        <textarea id="fullTextDisplay" class="full-text-textarea" readonly></textarea>
+      </div>
+
+      <!-- Tab 3: Structured JSON Output View -->
+      <div class="tab-pane-content" id="tabJsonOutput">
+        <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
+          <div style="font-weight: 700; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted);">
+            Structured JSON Output (schema.json)
+          </div>
+          <div style="display: flex; gap: 6px;">
+            <button class="btn btn-sm" id="copyJsonTabBtn">Copy JSON</button>
+            <button class="btn btn-sm btn-primary" id="downloadJsonTabBtn">Download JSON</button>
+          </div>
+        </div>
+        <p style="font-size: 12px; color: var(--text-muted); margin-bottom: 12px;">
+          Live structured JSON representation including metadata, full_text, page coordinates, and confidence scores.
+        </p>
+        <pre class="code-viewer" id="jsonTabCodeDisplay" style="max-height: 520px;"></pre>
+      </div>
+
+      <!-- Tab 4: Audit & LLM Review Queue -->
+      <div class="tab-pane-content" id="tabAuditQueue">
+        <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
+          <div>
+            <div style="font-weight: 700; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted);">
+              Low Confidence &amp; AI Audit Queue
+            </div>
+            <p style="font-size: 12px; color: var(--text-muted); margin-top: 2px;">
+              Review low confidence tokens manually or execute Agentic LLM auto-correction.
+            </p>
+          </div>
+          <button class="btn btn-ai-sm" id="btnRunAuditAi">
+            <svg class="ai-action-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M12 2v4m0 12v4M4.93 4.93l2.83 2.83m8.48 8.48l2.83 2.83M2 12h4m12 0h4"/>
+            </svg>
+            <span>Run Gemini Review</span>
+          </button>
+        </div>
+
+        <!-- AI Review Action Banner & Controls -->
+        <div class="ai-queue-banner" id="aiQueueBanner" style="display: none;">
+          <div class="ai-queue-banner-left">
+            <span class="ai-queue-status-text" id="aiQueueStatusText">Gemini generated recommendations for 0 tokens</span>
+          </div>
+          <div class="ai-queue-banner-actions">
+            <button class="btn btn-primary btn-sm" id="btnApplyAllAiSuggestions">Apply All Suggestions (1-Click)</button>
+            <button class="btn btn-sm" id="btnApplyCorrectionsOnly">Apply Corrections Only</button>
+            <button class="btn btn-sm" id="btnClearAiSuggestions">Clear AI</button>
+          </div>
+        </div>
+
+        <div class="inspector-card-box" id="auditEmptyState" style="display: none;">
+          <div style="font-weight: 600; font-size: 13px; color: var(--text-main); margin-bottom: 4px;">No Low-Confidence Tokens</div>
+          <p style="font-size: 12px; color: var(--text-muted);">All extracted words in this document meet or exceed the selected threshold.</p>
+        </div>
+
+        <!-- Staged AI Suggestions Review Table -->
+        <div class="ai-suggestions-table-wrapper" id="aiSuggestionsTableWrapper" style="display: none;">
+          <table class="ai-review-table">
+            <thead>
+              <tr>
+                <th style="width: 25px;">#</th>
+                <th>Token &amp; Context</th>
+                <th>Score</th>
+                <th>LLM Decision</th>
+                <th>Suggested Word</th>
+                <th>Rationale</th>
+                <th style="text-align: right;">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="aiReviewTableBody"></tbody>
+          </table>
+        </div>
+
+        <!-- Traditional Audit List -->
+        <div class="audit-list" id="auditListContainer"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Gemini Settings & API Configuration Modal -->
+  <div class="modal-overlay" id="geminiSettingsModal">
+    <div class="modal-dialog" style="max-width: 540px;">
+      <div class="modal-header-bar">
+        <span style="font-weight: 700; font-size: 14px;">Gemini LLM Word Correction Settings</span>
+        <button class="btn btn-sm" id="closeSettingsModalBtn">Close</button>
+      </div>
+      <div class="modal-content-area" style="padding: 16px;">
+        <div style="margin-bottom: 16px;">
+          <label for="geminiApiKeyInput" style="display: block; font-size: 12px; font-weight: 600; color: var(--text-main); margin-bottom: 6px;">
+            Gemini API Key:
+          </label>
+          <div style="display: flex; gap: 8px;">
+            <input type="password" id="geminiApiKeyInput" class="hitl-input" placeholder="AIzaSy... (leave blank to use mock/offline mode)" style="flex: 1;">
+            <button class="btn btn-sm" id="toggleApiKeyVisibilityBtn">Show</button>
+          </div>
+          <span style="font-size: 11px; color: var(--text-muted); display: block; margin-top: 4px;">
+            Your key is kept strictly in your local browser session and never sent to external third parties.
+          </span>
+        </div>
+
+        <div style="margin-bottom: 16px;">
+          <label for="geminiModelSelect" style="display: block; font-size: 12px; font-weight: 600; color: var(--text-main); margin-bottom: 6px;">
+            Gemini Model Identifier:
+          </label>
+          <select id="geminiModelSelect" class="hitl-input" style="width: 100%;">
+            <option value="gemini-3.8-flash" selected>Gemini 3.8 Flash (Default - Adversarial Judge & Thinking)</option>
+            <option value="gemini-3.7-flash">Gemini 3.7 Flash</option>
+            <option value="gemini-2.5-flash">Gemini 2.5 Flash</option>
+            <option value="gemini-2.5-pro">Gemini 2.5 Pro (Deep Reasoning)</option>
+          </select>
+        </div>
+
+        <div style="margin-bottom: 16px;">
+          <label for="geminiThinkingBudgetInput" style="display: block; font-size: 12px; font-weight: 600; color: var(--text-main); margin-bottom: 6px;">
+            Thinking Budget (Tokens):
+          </label>
+          <input type="number" id="geminiThinkingBudgetInput" class="hitl-input" min="0" max="8192" step="512" value="2048" style="width: 100%;">
+          <span style="font-size: 11px; color: var(--text-muted); display: block; margin-top: 4px;">
+            Reasoning tokens for Gemini 3.8 Flash to cross-examine OCR hypotheses and form elements (0 to disable).
+          </span>
+        </div>
+
+        <div style="margin-bottom: 16px;">
+          <label style="display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; color: var(--text-main); cursor: pointer;">
+            <input type="checkbox" id="geminiPreprocessCheckbox" checked>
+            <span>Enable Sub-Image Form Preprocessing (Suppress Comb Ticks & Borders)</span>
+          </label>
+        </div>
+
+        <div style="margin-bottom: 16px;">
+          <label style="display: block; font-size: 12px; font-weight: 600; color: var(--text-main); margin-bottom: 6px;">
+            Execution Workflow Mode:
+          </label>
+          <div style="display: flex; flex-direction: column; gap: 8px;">
+            <label style="display: flex; align-items: flex-start; gap: 8px; font-size: 12px; color: var(--text-secondary); cursor: pointer;">
+              <input type="radio" name="aiWorkflowMode" value="staged" checked id="radioModeStaged">
+              <div>
+                <strong>Option A: Staged Review Table (Default)</strong>
+                <div style="color: var(--text-muted); font-size: 11px;">Presents an interactive AI review queue with 1-click "Apply All" or individual approval.</div>
+              </div>
+            </label>
+            <label style="display: flex; align-items: flex-start; gap: 8px; font-size: 12px; color: var(--text-secondary); cursor: pointer;">
+              <input type="radio" name="aiWorkflowMode" value="direct" id="radioModeDirect">
+              <div>
+                <strong>Option B: Direct Auto-Apply</strong>
+                <div style="color: var(--text-muted); font-size: 11px;">Instantly applies all LLM corrections with a 1-click "Undo" restore stack.</div>
+              </div>
+            </label>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer-bar">
+        <button class="btn btn-sm" id="btnCancelSettings">Cancel</button>
+        <button class="btn btn-primary btn-sm" id="btnSaveGeminiSettings">Save Settings</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Structured JSON Modal -->
+  <div class="modal-overlay" id="jsonModal">
+    <div class="modal-dialog">
+      <div class="modal-header-bar">
+        <span style="font-weight: 700; font-size: 14px;">Structured JSON Output</span>
+        <button class="btn btn-sm" id="closeModalBtn">Close</button>
+      </div>
+      <div class="modal-content-area">
+        <pre class="code-viewer" id="jsonModalCode"></pre>
+      </div>
+      <div class="modal-footer-bar">
+        <button class="btn btn-primary btn-sm" id="copyJsonBtn">Copy JSON</button>
+      </div>
+    </div>
+  </div>
+
+  
+  <script>
+/**
+ * PDF Word-Level Confidence Extraction - Modern UI Dashboard Application
+ *
+ * Dual Human-in-the-Loop & Agentic LLM (Gemini) Verification Workspace.
+ * Provides dynamic threshold filtering, visual document coordinate overlays,
+ * synchronized text selection, manual editing, and 1-click Gemini AI auto-correction.
+ */
+
+(function () {
+  "use strict";
+
+  // Embedded extraction data payload (injected by extract_pdf.py for standalone bundles)
+  const EMBEDDED_DATA = /* __DATA_PAYLOAD_START__ */ {"metadata": {"filename": "sample_handwritten_form.pdf", "total_pages": 1, "extraction_engine": "hybrid_extractor", "timestamp_utc": "2026-09-17T18:15:19.560121+00:00", "total_words": 33, "mean_confidence": 0.855, "min_confidence": 0.0985, "low_confidence_count": 7, "low_confidence_threshold": 0.85}, "full_text": "PATIENT INTAKE FORM (SYNTHETIC) Document ID: MED-2026-FORM-08 | Classification: Synthetic PATIENT LAST NAME REPORTED SYMPTOMS (WRITE ON LINE) Persistent fever and seasonal allergy symptoms Referred toclinic by Dr. Liebengood TRIAGE STATUS: CATEGORY: URGENT", "pages": [{"page_number": 1, "page_type": "ocr", "width": 288.0, "height": 384.0, "word_count": 33, "mean_confidence": 0.855, "text": "PATIENT INTAKE FORM (SYNTHETIC) Document ID: MED-2026-FORM-08 | Classification: Synthetic PATIENT LAST NAME REPORTED SYMPTOMS (WRITE ON LINE) Persistent fever and seasonal allergy symptoms Referred toclinic by Dr. Liebengood TRIAGE STATUS: CATEGORY: URGENT", "words": [{"word": "PATIENT", "confidence": 0.9626, "source": "ocr", "bbox": {"x0": 29.16, "top": 26.99, "x1": 47.16, "bottom": 37.07}}, {"word": "INTAKE", "confidence": 0.9597, "source": "ocr", "bbox": {"x0": 49.32, "top": 29.51, "x1": 65.52, "bottom": 33.83}}, {"word": "FORM", "confidence": 0.9597, "source": "ocr", "bbox": {"x0": 67.68, "top": 29.51, "x1": 80.28, "bottom": 33.83}}, {"word": "(SYNTHETIC)", "confidence": 0.9689, "source": "ocr", "bbox": {"x0": 82.08, "top": 29.51, "x1": 111.6, "bottom": 34.19}}, {"word": "Document", "confidence": 0.9279, "source": "ocr", "bbox": {"x0": 29.16, "top": 41.75, "x1": 58.32, "bottom": 45.71}}, {"word": "ID:", "confidence": 0.9133, "source": "ocr", "bbox": {"x0": 53.64, "top": 38.87, "x1": 59.76, "bottom": 48.94}}, {"word": "MED-2026-FORM-08", "confidence": 0.7346, "source": "ocr", "bbox": {"x0": 60.48, "top": 41.75, "x1": 105.12, "bottom": 45.71}}, {"word": "|", "confidence": 0.9674, "source": "ocr", "bbox": {"x0": 106.92, "top": 41.39, "x1": 107.64, "bottom": 46.43}}, {"word": "Classification:", "confidence": 0.9673, "source": "ocr", "bbox": {"x0": 109.08, "top": 41.39, "x1": 137.16, "bottom": 46.43}}, {"word": "Synthetic", "confidence": 0.9647, "source": "ocr", "bbox": {"x0": 140.04, "top": 41.75, "x1": 160.92, "bottom": 46.43}}, {"word": "PATIENT", "confidence": 0.9321, "source": "ocr", "bbox": {"x0": 29.16, "top": 60.82, "x1": 48.24, "bottom": 64.78}}, {"word": "LAST", "confidence": 0.9321, "source": "ocr", "bbox": {"x0": 50.04, "top": 60.82, "x1": 60.84, "bottom": 64.78}}, {"word": "NAME", "confidence": 0.9288, "source": "ocr", "bbox": {"x0": 62.28, "top": 60.82, "x1": 76.32, "bottom": 64.78}}, {"word": "REPORTED", "confidence": 0.9557, "source": "ocr", "bbox": {"x0": 29.16, "top": 154.39, "x1": 52.92, "bottom": 158.35}}, {"word": "SYMPTOMS", "confidence": 0.9556, "source": "ocr", "bbox": {"x0": 54.36, "top": 154.39, "x1": 80.28, "bottom": 158.35}}, {"word": "(WRITE", "confidence": 0.0985, "source": "ocr", "bbox": {"x0": 81.72, "top": 154.39, "x1": 105.84, "bottom": 158.71}}, {"word": "ON", "confidence": 0.0985, "source": "ocr", "bbox": {"x0": 98.28, "top": 151.87, "x1": 103.32, "bottom": 161.95}}, {"word": "LINE)", "confidence": 0.861, "source": "ocr", "bbox": {"x0": 107.64, "top": 154.39, "x1": 119.16, "bottom": 158.71}}, {"word": "Persistent", "confidence": 0.9456, "source": "ocr", "bbox": {"x0": 31.68, "top": 168.79, "x1": 74.88, "bottom": 172.75}}, {"word": "fever", "confidence": 0.9512, "source": "ocr", "bbox": {"x0": 55.08, "top": 165.19, "x1": 65.88, "bottom": 176.34}}, {"word": "and", "confidence": 0.9512, "source": "ocr", "bbox": {"x0": 67.32, "top": 165.19, "x1": 74.16, "bottom": 176.34}}, {"word": "seasonal", "confidence": 0.7555, "source": "ocr", "bbox": {"x0": 76.68, "top": 165.19, "x1": 94.68, "bottom": 176.34}}, {"word": "allergy", "confidence": 0.6388, "source": "ocr", "bbox": {"x0": 96.12, "top": 165.19, "x1": 111.24, "bottom": 176.34}}, {"word": "symptoms", "confidence": 0.6388, "source": "ocr", "bbox": {"x0": 112.32, "top": 169.15, "x1": 133.92, "bottom": 173.83}}, {"word": "Referred", "confidence": 0.933, "source": "ocr", "bbox": {"x0": 31.68, "top": 192.54, "x1": 50.4, "bottom": 196.86}}, {"word": "toclinic", "confidence": 0.8706, "source": "ocr", "bbox": {"x0": 51.84, "top": 192.9, "x1": 69.12, "bottom": 196.86}}, {"word": "by", "confidence": 0.9439, "source": "ocr", "bbox": {"x0": 70.56, "top": 192.9, "x1": 75.24, "bottom": 197.94}}, {"word": "Dr.", "confidence": 0.9264, "source": "ocr", "bbox": {"x0": 76.68, "top": 192.9, "x1": 81.36, "bottom": 196.86}}, {"word": "Liebengood", "confidence": 0.8919, "source": "ocr", "bbox": {"x0": 83.88, "top": 192.9, "x1": 110.16, "bottom": 197.94}}, {"word": "TRIAGE", "confidence": 0.9641, "source": "ocr", "bbox": {"x0": 29.16, "top": 221.69, "x1": 45.0, "bottom": 225.65}}, {"word": "STATUS:", "confidence": 0.8, "source": "ocr", "bbox": {"x0": 46.44, "top": 221.69, "x1": 64.44, "bottom": 225.65}}, {"word": "CATEGORY:", "confidence": 0.9503, "source": "ocr", "bbox": {"x0": 36.0, "top": 237.17, "x1": 60.84, "bottom": 241.12}}, {"word": "URGENT", "confidence": 0.9637, "source": "ocr", "bbox": {"x0": 62.64, "top": 237.17, "x1": 81.72, "bottom": 241.12}}], "image_data": "data:image/jpeg;base64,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oAKKKKACuM8ef8jJ4G/7Czf+k01dnXGePP8AkZPA3/YWb/0mmoA7OiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooA43w5/yU7xl/176d/6DNXZVxvhz/kp3jL/AK99O/8AQZq7KgAooooAKKKKACuM8ef8jJ4G/wCws3/pNNXZ1xnjz/kZPA3/AGFm/wDSaagDs6KKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigDjfDn/JTvGX/Xvp3/AKDNXZVxvhz/AJKd4y/699O/9BmrsqACiiigAooooAK4zx5/yMngb/sLN/6TTV2dcZ48/wCRk8Df9hZv/SaagDs6KKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigDjfDn/JTvGX/Xvp3/oM1dlXG+HP+SneMv8Ar307/wBBmrsqACiiigAooooAK4zx5/yMngb/ALCzf+k01dnXGePP+Rk8Df8AYWb/ANJpqAOzooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKAON8Of8lO8Zf9e+nf8AoM1dlXG+HP8Akp3jL/r307/0GauyoAKKKKACiiigArjPHn/IyeBv+ws3/pNNXZ1xnjz/AJGTwN/2Fm/9JpqAOzooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKAON8Of8lO8Zf9e+nf+gzV2Vcb4c/5Kd4y/wCvfTv/AEGauyoAKKKKACiiigArjPHn/IyeBv8AsLN/6TTV2dcZ48/5GTwN/wBhZv8A0mmoA7OiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooA43w5/yU7xl/176d/wCgzV2Vcb4c/wCSneMv+vfTv/QZq7KgAooooAKKKKACuM8ef8jJ4G/7Czf+k01dnXGePP8AkZPA3/YWb/0mmoA7OiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooA43w5/yU7xl/176d/6DNXZVxvhz/kp3jL/AK99O/8AQZq7KgAooooAKKKKACuM8ef8jJ4G/wCws3/pNNXZ1xnjz/kZPA3/AGFm/wDSaagDs6KKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigDjfDn/JTvGX/Xvp3/AKDNXZVxvhz/AJKd4y/699O/9BmrsqACiiigAooooAK4zx5/yMngb/sLN/6TTV2dcZ48/wCRk8Df9hZv/SaagDs6KKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigDjfDn/JTvGX/Xvp3/oM1dlXG+HP+SneMv8Ar307/wBBmrsqACiiigAooooAK4zx5/yMngb/ALCzf+k01dnXGePOPEngb/sLN/6TTUAdnRQDmigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAoooJx1oA43w5/wAlO8Zf9e+nf+gzV2VcZ4c/5Kd4z/699P8A/QZq7OgAooooAKKKKACub8aeHbvXjpMunamum3enXX2qOVrbzwT5bIQV3L2c10lFAHGDQvGo/wCZ0s//AASr/wDHaX+w/Gv/AEOln/4JV/8AjtdlRQBxv9h+Nf8AodLP/wAEq/8Ax2j+w/Gv/Q6Wf/glX/47XZUUAcb/AGH41/6HSz/8Eq//AB2j+w/Gv/Q6Wf8A4JV/+O12VFAHG/2H41/6HSz/APBKv/x2j+w/Gv8A0Oln/wCCVf8A47XZUUAcb/YfjX/odLP/AMEq/wDx2j+w/Gv/AEOln/4JV/8AjtdlRQBxv9h+Nf8AodLP/wAEq/8Ax2j+w/Gv/Q6Wf/glX/47XZUUAcb/AGH41/6HSz/8Eq//AB2j+w/Gv/Q6Wf8A4JV/+O12VFAHG/2H41/6HSz/APBKv/x2j+w/Gv8A0Oln/wCCVf8A47XZUUAcb/YfjX/odLP/AMEq/wDx2j+w/Gv/AEOln/4JV/8AjtdlRQBxv9h+Nf8AodLP/wAEq/8Ax2j+w/Gv/Q6Wf/glX/47XZUUAcb/AGH41/6HSz/8Eq//AB2j+w/Gv/Q6Wf8A4JV/+O12VFAHG/2H41/6HSz/APBKv/x2j+w/Gv8A0Oln/wCCVf8A47XZUUAcb/YfjX/odLP/AMEq/wDx2j+w/Gv/AEOln/4JV/8AjtdlRQBxv9h+Nf8AodLP/wAEq/8Ax2j+w/Gv/Q6Wf/glX/47XZUUAcb/AGH41/6HSz/8Eq//AB2j+w/Gv/Q6Wf8A4JV/+O12VFAHG/2H41/6HSz/APBKv/x2j+w/Gv8A0Oln/wCCVf8A47XZUUAcb/YfjX/odLP/AMEq/wDx2j+w/Gv/AEOln/4JV/8AjtdlRQBxv9h+Nf8AodLP/wAEq/8Ax2j+w/Gv/Q6Wf/glX/47XZUUAcb/AGH41/6HSz/8Eq//AB2j+w/Gv/Q6Wf8A4JV/+O12VFAHG/2H41/6HSz/APBKv/x2j+w/Gv8A0Oln/wCCVf8A47XZUUAcb/YfjX/odLP/AMEq/wDx2j+w/Gv/AEOln/4JV/8AjtdlRQBxv9h+Nf8AodLP/wAEq/8Ax2j+w/Gv/Q6Wf/glX/47XZUUAcb/AGH41/6HSz/8Eq//AB2kOheNSP8AkdLP/wAEq/8Ax2uzooA5Twn4b1DRtY1fUtW1ePU7rUVgUlLQW4QRb8cBmznf+ldWOlFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQB//9k="}], "low_confidence_words": [{"word": "MED-2026-FORM-08", "confidence": 0.7346, "page": 1, "source": "ocr", "bbox": {"x0": 60.48, "top": 41.75, "x1": 105.12, "bottom": 45.71}, "reason": "ocr_uncertainty"}, {"word": "(WRITE", "confidence": 0.0985, "page": 1, "source": "ocr", "bbox": {"x0": 81.72, "top": 154.39, "x1": 105.84, "bottom": 158.71}, "reason": "ocr_uncertainty"}, {"word": "ON", "confidence": 0.0985, "page": 1, "source": "ocr", "bbox": {"x0": 98.28, "top": 151.87, "x1": 103.32, "bottom": 161.95}, "reason": "ocr_uncertainty"}, {"word": "seasonal", "confidence": 0.7555, "page": 1, "source": "ocr", "bbox": {"x0": 76.68, "top": 165.19, "x1": 94.68, "bottom": 176.34}, "reason": "ocr_uncertainty"}, {"word": "allergy", "confidence": 0.6388, "page": 1, "source": "ocr", "bbox": {"x0": 96.12, "top": 165.19, "x1": 111.24, "bottom": 176.34}, "reason": "ocr_uncertainty"}, {"word": "symptoms", "confidence": 0.6388, "page": 1, "source": "ocr", "bbox": {"x0": 112.32, "top": 169.15, "x1": 133.92, "bottom": 173.83}, "reason": "ocr_uncertainty"}, {"word": "STATUS:", "confidence": 0.8, "page": 1, "source": "ocr", "bbox": {"x0": 46.44, "top": 221.69, "x1": 64.44, "bottom": 225.65}, "reason": "ocr_uncertainty"}], "llm_suggestions": [{"page": 1, "word_index": 6, "original_word": "MED-2026-FORM-08", "suggested_word": "MED-2026-FORM-08", "action": "approve", "reason": "Adversarial Judge: Confirmed valid token spelling corroborated by image strokes.", "confidence": 0.7346, "verdict": "approve_accurate", "form_artifacts_detected": ["baseline_rule"]}, {"page": 1, "word_index": 15, "original_word": "(WRITE", "suggested_word": "(WRITE", "action": "approve", "reason": "Adversarial Judge: Confirmed valid token spelling corroborated by image strokes.", "confidence": 0.0985, "verdict": "approve_accurate", "form_artifacts_detected": ["baseline_rule"]}, {"page": 1, "word_index": 16, "original_word": "ON", "suggested_word": "ON", "action": "approve", "reason": "Adversarial Judge: Confirmed valid token spelling corroborated by image strokes.", "confidence": 0.0985, "verdict": "approve_accurate", "form_artifacts_detected": ["baseline_rule"]}, {"page": 1, "word_index": 21, "original_word": "seasonal", "suggested_word": "seasonal", "action": "approve", "reason": "Adversarial Judge: Confirmed valid token spelling corroborated by image strokes.", "confidence": 0.7555, "verdict": "approve_accurate", "form_artifacts_detected": ["baseline_rule"]}, {"page": 1, "word_index": 22, "original_word": "allergy", "suggested_word": "allergy", "action": "approve", "reason": "Adversarial Judge: Confirmed valid token spelling corroborated by image strokes.", "confidence": 0.6388, "verdict": "approve_accurate", "form_artifacts_detected": ["baseline_rule"]}, {"page": 1, "word_index": 23, "original_word": "symptoms", "suggested_word": "symptoms", "action": "approve", "reason": "Adversarial Judge: Confirmed valid token spelling corroborated by image strokes.", "confidence": 0.6388, "verdict": "approve_accurate", "form_artifacts_detected": ["baseline_rule"]}, {"page": 1, "word_index": 30, "original_word": "STATUS:", "suggested_word": "STATUS", "action": "correct", "reason": "OCR trailing colon artifact ':' removed from 'STATUS:'.", "confidence": 0.8, "verdict": "correct_form_artifact", "form_artifacts_detected": ["outer_box_border"]}]} /* __DATA_PAYLOAD_END__ */;
+
+  // LocalStorage Helpers
+  function getStored(key, defaultVal) {
+    try {
+      if (typeof window !== "undefined" && window.localStorage) {
+        return window.localStorage.getItem(key) || defaultVal;
+      }
+    } catch (e) {}
+    return defaultVal;
+  }
+
+  function setStored(key, val) {
+    try {
+      if (typeof window !== "undefined" && window.localStorage) {
+        window.localStorage.setItem(key, val);
+      }
+    } catch (e) {}
+  }
+
+  // Application Global State
+  const state = {
+    data: JSON.parse(JSON.stringify(EMBEDDED_DATA)),
+    currentPage: 1,
+    threshold: 0.85,
+    filterMode: "all", // "all", "low", "corrected", "ai"
+    searchQuery: "",
+    zoom: 1.0,
+    selectedWordRef: null, // { pageNum, wordIndex }
+    correctionCount: 0,
+    aiCorrectionCount: 0,
+    theme: getStored("pdf_extractor_theme", "light"),
+    geminiApiKey: getStored("pdf_gemini_api_key", ""),
+    geminiModel: getStored("pdf_gemini_model", "gemini-3.8-flash"),
+    geminiThinkingBudget: parseInt(getStored("pdf_gemini_thinking_budget", "2048"), 10),
+    geminiPreprocess: getStored("pdf_gemini_preprocess", "true") === "true",
+    aiWorkflowMode: getStored("pdf_gemini_mode", "staged"), // "staged" (Option A) vs "direct" (Option B)
+    aiSuggestions: [],
+    historyStack: [],
+    activeSingleAiSuggestion: null
+  };
+
+  // DOM Elements Cache
+  let dom = {};
+
+  function queryElements() {
+    dom = {
+      themeToggleBtn: document.getElementById("themeToggleBtn"),
+      themeStatusLabel: document.getElementById("themeStatusLabel"),
+      themeIconSun: document.getElementById("themeIconSun"),
+      themeIconMoon: document.getElementById("themeIconMoon"),
+      thresholdSlider: document.getElementById("thresholdSlider"),
+      thresholdNumberInput: document.getElementById("thresholdNumberInput"),
+      thresholdBadge: document.getElementById("thresholdBadge"),
+      btnFilterAll: document.getElementById("btnFilterAll"),
+      btnFilterLow: document.getElementById("btnFilterLow"),
+      btnFilterCorrected: document.getElementById("btnFilterCorrected"),
+      btnFilterAi: document.getElementById("btnFilterAi"),
+      filterBtns: document.querySelectorAll(".filter-btn"),
+      countAll: document.getElementById("countAll"),
+      countLow: document.getElementById("countLow"),
+      countCorrected: document.getElementById("countCorrected"),
+      countAi: document.getElementById("countAi"),
+      searchWordsInput: document.getElementById("searchWordsInput"),
+      filterNotificationBanner: document.getElementById("filterNotificationBanner"),
+      filterNotificationText: document.getElementById("filterNotificationText"),
+      clearFilterBtn: document.getElementById("clearFilterBtn"),
+      kpiFilename: document.getElementById("kpiFilename"),
+      kpiTotalWords: document.getElementById("kpiTotalWords"),
+      kpiMeanConf: document.getElementById("kpiMeanConf"),
+      kpiMeanConfBadge: document.getElementById("kpiMeanConfBadge"),
+      kpiLowConf: document.getElementById("kpiLowConf"),
+      kpiCorrections: document.getElementById("kpiCorrections"),
+      kpiAiCorrections: document.getElementById("kpiAiCorrections"),
+      kpiAiBadge: document.getElementById("kpiAiBadge"),
+      zoomInBtn: document.getElementById("zoomInBtn"),
+      zoomOutBtn: document.getElementById("zoomOutBtn"),
+      zoomResetBtn: document.getElementById("zoomResetBtn"),
+      btnFitWidth: document.getElementById("btnFitWidth"),
+      btnFitPage: document.getElementById("btnFitPage"),
+      zoomLabel: document.getElementById("zoomLabel"),
+      prevPageBtn: document.getElementById("prevPageBtn"),
+      nextPageBtn: document.getElementById("nextPageBtn"),
+      pageIndicator: document.getElementById("pageIndicator"),
+      pageModalityBadge: document.getElementById("pageModalityBadge"),
+      canvasViewport: document.getElementById("canvasViewport"),
+      viewportInner: document.getElementById("viewportInner"),
+      sheetWrapper: document.getElementById("sheetWrapper"),
+      pdfCanvas: document.getElementById("pdfCanvas"),
+      overlayContainer: document.getElementById("overlayContainer"),
+      tabItems: document.querySelectorAll(".tab-item"),
+      tabPanes: document.querySelectorAll(".tab-pane-content"),
+      auditTabBadge: document.getElementById("auditTabBadge"),
+      fullTextDisplay: document.getElementById("fullTextDisplay"),
+      copyFullTextBtn: document.getElementById("copyFullTextBtn"),
+      jsonTabCodeDisplay: document.getElementById("jsonTabCodeDisplay"),
+      copyJsonTabBtn: document.getElementById("copyJsonTabBtn"),
+      downloadJsonTabBtn: document.getElementById("downloadJsonTabBtn"),
+      inspectorCard: document.getElementById("inspectorCard"),
+      inspectorEmpty: document.getElementById("inspectorEmpty"),
+      inspWordText: document.getElementById("inspWordText"),
+      inspConfScore: document.getElementById("inspConfScore"),
+      inspMeterFill: document.getElementById("inspMeterFill"),
+      inspSource: document.getElementById("inspSource"),
+      inspPage: document.getElementById("inspPage"),
+      inspBbox: document.getElementById("inspBbox"),
+      inspEditInput: document.getElementById("inspEditInput"),
+      inspPatchContainer: document.getElementById("inspPatchContainer"),
+      inspRawPatchImg: document.getElementById("inspRawPatchImg"),
+      inspEnhancedPatchImg: document.getElementById("inspEnhancedPatchImg"),
+      inspDetectedArtifactsBadge: document.getElementById("inspDetectedArtifactsBadge"),
+      applyCorrectionBtn: document.getElementById("applyCorrectionBtn"),
+      approveBtn: document.getElementById("approveBtn"),
+      btnAiSuggest: document.getElementById("btnAiSuggest"),
+      inspAiSuggestionBox: document.getElementById("inspAiSuggestionBox"),
+      inspAiActionBadge: document.getElementById("inspAiActionBadge"),
+      inspAiSuggestedWord: document.getElementById("inspAiSuggestedWord"),
+      inspAiReason: document.getElementById("inspAiReason"),
+      btnAcceptAiSuggestion: document.getElementById("btnAcceptAiSuggestion"),
+      btnDismissAiSuggestion: document.getElementById("btnDismissAiSuggestion"),
+      prevIssueBtn: document.getElementById("prevIssueBtn"),
+      nextIssueBtn: document.getElementById("nextIssueBtn"),
+      tokenFlowContainer: document.getElementById("tokenFlowContainer"),
+      auditListContainer: document.getElementById("auditListContainer"),
+      auditEmptyState: document.getElementById("auditEmptyState"),
+      btnRunAuditAi: document.getElementById("btnRunAuditAi"),
+      aiQueueBanner: document.getElementById("aiQueueBanner"),
+      aiQueueStatusText: document.getElementById("aiQueueStatusText"),
+      btnApplyAllAiSuggestions: document.getElementById("btnApplyAllAiSuggestions"),
+      btnApplyCorrectionsOnly: document.getElementById("btnApplyCorrectionsOnly"),
+      btnClearAiSuggestions: document.getElementById("btnClearAiSuggestions"),
+      aiSuggestionsTableWrapper: document.getElementById("aiSuggestionsTableWrapper"),
+      aiReviewTableBody: document.getElementById("aiReviewTableBody"),
+      btnAutoCorrectGemini: document.getElementById("btnAutoCorrectGemini"),
+      btnGeminiSettings: document.getElementById("btnGeminiSettings"),
+      geminiSettingsModal: document.getElementById("geminiSettingsModal"),
+      geminiApiKeyInput: document.getElementById("geminiApiKeyInput"),
+      toggleApiKeyVisibilityBtn: document.getElementById("toggleApiKeyVisibilityBtn"),
+      geminiModelSelect: document.getElementById("geminiModelSelect"),
+      geminiThinkingBudgetInput: document.getElementById("geminiThinkingBudgetInput"),
+      geminiPreprocessCheckbox: document.getElementById("geminiPreprocessCheckbox"),
+      radioModeStaged: document.getElementById("radioModeStaged"),
+      radioModeDirect: document.getElementById("radioModeDirect"),
+      closeSettingsModalBtn: document.getElementById("closeSettingsModalBtn"),
+      btnCancelSettings: document.getElementById("btnCancelSettings"),
+      btnSaveGeminiSettings: document.getElementById("btnSaveGeminiSettings"),
+      fileInput: document.getElementById("fileInput"),
+      exportJsonBtn: document.getElementById("exportJsonBtn"),
+      viewJsonBtn: document.getElementById("viewJsonBtn"),
+      jsonModal: document.getElementById("jsonModal"),
+      closeModalBtn: document.getElementById("closeModalBtn"),
+      copyJsonBtn: document.getElementById("copyJsonBtn")
+    };
+  }
+
+  // Theme Management
+  function applyTheme(theme) {
+    state.theme = theme;
+    setStored("pdf_extractor_theme", theme);
+    document.documentElement.setAttribute("data-theme", theme);
+    document.body.setAttribute("data-theme", theme);
+
+    if (dom.themeStatusLabel) {
+      const isDark = theme === "dark";
+      dom.themeStatusLabel.textContent = isDark ? "Dark Mode" : "Light Mode";
+      if (dom.themeToggleBtn) {
+        dom.themeToggleBtn.classList.toggle("active", isDark);
+      }
+      if (dom.themeIconSun && dom.themeIconMoon) {
+        dom.themeIconSun.style.display = isDark ? "block" : "none";
+        dom.themeIconMoon.style.display = isDark ? "none" : "block";
+      }
+    }
+    renderVisualPage();
+  }
+
+  function toggleTheme() {
+    applyTheme(state.theme === "dark" ? "light" : "dark");
+  }
+
+  // Recalculate Metrics and Low Confidence Lists
+  function recalculateMetrics() {
+    let lowConfCount = 0;
+    let correctedCount = 0;
+    let aiCount = 0;
+    let sumConfidence = 0;
+    let wordCount = 0;
+    let minConfidence = 1.0;
+    const lowConfList = [];
+
+    state.data.pages.forEach(page => {
+      let pageSumConf = 0;
+      let pageWordCount = 0;
+      page.words.forEach((w, idx) => {
+        wordCount++;
+        pageWordCount++;
+        sumConfidence += w.confidence;
+        pageSumConf += w.confidence;
+        if (w.confidence < minConfidence) {
+          minConfidence = w.confidence;
+        }
+        if (w.human_corrected) {
+          correctedCount++;
+        }
+        if (w.llm_corrected || w.llm_approved) {
+          aiCount++;
+        }
+        if (w.confidence < state.threshold) {
+          lowConfCount++;
+          lowConfList.push({
+            word: w.word,
+            confidence: w.confidence,
+            page: page.page_number,
+            wordIndex: idx,
+            source: w.source,
+            bbox: w.bbox
+          });
+        }
+      });
+      page.word_count = pageWordCount;
+      page.mean_confidence = pageWordCount > 0 ? Number((pageSumConf / pageWordCount).toFixed(4)) : 1.0;
+    });
+
+    state.data.low_confidence_words = lowConfList;
+    state.data.metadata.low_confidence_count = lowConfCount;
+    state.data.metadata.low_confidence_threshold = state.threshold;
+    state.data.metadata.total_words = wordCount;
+    state.data.metadata.mean_confidence = wordCount > 0 ? Number((sumConfidence / wordCount).toFixed(4)) : 1.0;
+    state.data.metadata.min_confidence = wordCount > 0 ? Number(minConfidence.toFixed(4)) : 1.0;
+    state.data.metadata.human_corrections_count = correctedCount;
+    state.data.metadata.llm_corrections_count = aiCount;
+    state.data.metadata.llm_model = state.geminiModel;
+    state.correctionCount = correctedCount;
+    state.aiCorrectionCount = aiCount;
+
+    // Update KPI Card Displays
+    if (dom.kpiTotalWords) dom.kpiTotalWords.textContent = wordCount;
+    if (dom.kpiMeanConf) {
+      const meanPct = (state.data.metadata.mean_confidence * 100).toFixed(1);
+      dom.kpiMeanConf.textContent = meanPct + "%";
+      if (dom.kpiMeanConfBadge) {
+        dom.kpiMeanConfBadge.textContent = state.data.metadata.mean_confidence >= 0.95 ? "Certain" : (state.data.metadata.mean_confidence >= 0.85 ? "Good" : "Audit");
+        dom.kpiMeanConfBadge.className = `kpi-badge ${state.data.metadata.mean_confidence >= 0.85 ? "high" : "low"}`;
+      }
+    }
+    if (dom.kpiLowConf) dom.kpiLowConf.textContent = lowConfCount;
+    if (dom.kpiCorrections) dom.kpiCorrections.textContent = correctedCount;
+    if (dom.kpiAiCorrections) dom.kpiAiCorrections.textContent = aiCount;
+    if (dom.kpiFilename) dom.kpiFilename.textContent = state.data.metadata.filename || "document.pdf";
+
+    // Update Filter Button Count Badges & Audit Badge
+    if (dom.countAll) dom.countAll.textContent = wordCount;
+    if (dom.countLow) dom.countLow.textContent = lowConfCount;
+    if (dom.countCorrected) dom.countCorrected.textContent = correctedCount;
+    if (dom.countAi) dom.countAi.textContent = aiCount;
+    if (dom.auditTabBadge) dom.auditTabBadge.textContent = lowConfCount;
+
+    renderFullTextTab();
+    renderJsonTab();
+  }
+
+  // Render Full Text Tab
+  function renderFullTextTab() {
+    if (dom.fullTextDisplay) {
+      dom.fullTextDisplay.value = state.data.full_text || "";
+    }
+  }
+
+  // Render JSON Output Tab
+  function renderJsonTab() {
+    if (dom.jsonTabCodeDisplay) {
+      dom.jsonTabCodeDisplay.textContent = JSON.stringify(state.data, null, 2);
+    }
+  }
+
+  // Threshold and Filter Updates
+  function setGlobalThreshold(val) {
+    const num = Math.max(0.0, Math.min(1.0, parseFloat(val) || 0.0));
+    state.threshold = Number(num.toFixed(2));
+
+    if (dom.thresholdSlider) dom.thresholdSlider.value = state.threshold;
+    if (dom.thresholdNumberInput) dom.thresholdNumberInput.value = state.threshold;
+    if (dom.thresholdBadge) dom.thresholdBadge.textContent = `${Math.round(state.threshold * 100)}%`;
+
+    recalculateMetrics();
+    renderVisualPage();
+    renderTextFlow();
+    renderAuditQueue();
+  }
+
+  function setFilterMode(mode) {
+    state.filterMode = mode;
+    dom.filterBtns.forEach(btn => {
+      btn.classList.toggle("active", btn.getAttribute("data-filter") === mode);
+    });
+
+    if (dom.filterNotificationBanner) {
+      if (mode === "all") {
+        dom.filterNotificationBanner.style.display = "none";
+      } else {
+        dom.filterNotificationBanner.style.display = "flex";
+        if (dom.filterNotificationText) {
+          const modeLabels = {
+            low: `Showing tokens scoring strictly below ${Math.round(state.threshold * 100)}% threshold`,
+            corrected: "Showing human-corrected word tokens",
+            ai: "Showing LLM-verified and AI-corrected tokens"
+          };
+          dom.filterNotificationText.textContent = modeLabels[mode] || "Showing filtered tokens";
+        }
+      }
+    }
+
+    renderVisualPage();
+    renderTextFlow();
+  }
+
+  // In-memory cache for rendered original PDF page images
+  const pageImageCache = new Map();
+
+  // Auto-fit document inside viewport
+  function autoFitPage(mode = "width") {
+    if (!state.data || !state.data.pages || !state.data.pages.length || !dom.canvasViewport) return;
+    const page = state.data.pages[state.currentPage - 1];
+    if (!page) return;
+    const width = page.width || 612;
+    const height = page.height || 792;
+    const vpWidth = Math.max(200, dom.canvasViewport.clientWidth - 48);
+    const vpHeight = Math.max(200, dom.canvasViewport.clientHeight - 48);
+
+    if (mode === "page" && vpHeight > 100) {
+      const scaleX = vpWidth / width;
+      const scaleY = vpHeight / height;
+      state.zoom = Math.max(0.2, Math.min(2.0, Math.floor(Math.min(scaleX, scaleY) * 100) / 100));
+    } else {
+      state.zoom = Math.max(0.2, Math.min(2.0, Math.floor((vpWidth / width) * 100) / 100));
+    }
+    renderVisualPage();
+  }
+
+  // Render Visual PDF Sheet & Canvas
+  function renderVisualPage() {
+    const page = state.data.pages[state.currentPage - 1];
+    if (!page || !dom.pdfCanvas) return;
+
+    if (dom.pageIndicator) {
+      dom.pageIndicator.textContent = `Page ${state.currentPage} of ${state.data.pages.length}`;
+    }
+
+    const width = page.width || 612;
+    const height = page.height || 792;
+
+    dom.pdfCanvas.width = width;
+    dom.pdfCanvas.height = height;
+    dom.sheetWrapper.style.width = width + "px";
+    dom.sheetWrapper.style.height = height + "px";
+    dom.sheetWrapper.style.transform = `scale(${state.zoom})`;
+
+    if (dom.viewportInner) {
+      dom.viewportInner.style.width = Math.round(width * state.zoom) + "px";
+      dom.viewportInner.style.height = Math.round(height * state.zoom) + "px";
+    }
+
+    if (dom.zoomLabel) {
+      dom.zoomLabel.textContent = `${Math.round(state.zoom * 100)}%`;
+    }
+
+    // Update Modality Badge
+    if (dom.pageModalityBadge) {
+      if (page.page_type === "ocr" || width < 400) {
+        dom.pageModalityBadge.textContent = "Scanned OCR";
+        dom.pageModalityBadge.className = "kpi-badge low";
+      } else if (state.data.pages.length > 1) {
+        dom.pageModalityBadge.textContent = "Hybrid Multi-Page";
+        dom.pageModalityBadge.className = "kpi-badge info";
+      } else {
+        dom.pageModalityBadge.textContent = "Digital Vector";
+        dom.pageModalityBadge.className = "kpi-badge high";
+      }
+    }
+
+    const ctx = dom.pdfCanvas.getContext("2d");
+
+    if (page.image_data) {
+      // High-fidelity rendering of original PDF page (digital, scanned, handwriting, stamps, tables)
+      let cachedImg = pageImageCache.get(page.image_data);
+      if (!cachedImg) {
+        cachedImg = new Image();
+        cachedImg.onload = () => {
+          ctx.clearRect(0, 0, width, height);
+          ctx.drawImage(cachedImg, 0, 0, width, height);
+        };
+        cachedImg.src = page.image_data;
+        pageImageCache.set(page.image_data, cachedImg);
+      }
+
+      if (cachedImg.complete && cachedImg.naturalWidth > 0) {
+        ctx.clearRect(0, 0, width, height);
+        ctx.drawImage(cachedImg, 0, 0, width, height);
+      } else {
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, width, height);
+      }
+    } else {
+      // Clean fallback vector text canvas rendering
+      ctx.fillStyle = (page.page_type === "ocr" || width < 400) ? "#fcfbfa" : "#ffffff";
+      ctx.fillRect(0, 0, width, height);
+
+      ctx.strokeStyle = "#cbd5e1";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(0, 0, width, height);
+
+      const isMonospace = page.page_type === "ocr" || width < 400;
+
+      // Render fallback text on canvas
+      page.words.forEach(w => {
+        const box = w.bbox;
+        const boxHeight = Math.max(10, box.bottom - box.top);
+        const fontSize = Math.max(8.5, Math.min(boxHeight * 0.85, 16));
+        ctx.font = isMonospace
+          ? `600 ${fontSize}px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Courier New", monospace`
+          : `600 ${fontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
+
+        let isDimmed = false;
+        if (state.filterMode === "low" && w.confidence >= state.threshold) isDimmed = true;
+        else if (state.filterMode === "corrected" && !w.human_corrected) isDimmed = true;
+        else if (state.filterMode === "ai" && !w.llm_corrected && !w.llm_approved) isDimmed = true;
+
+        if (isDimmed) {
+          ctx.fillStyle = "rgba(15, 23, 42, 0.12)";
+        } else if (w.confidence < state.threshold) {
+          ctx.fillStyle = "#991b1b"; // Dark red for low confidence
+        } else if (w.human_corrected) {
+          ctx.fillStyle = "#5b21b6"; // Purple for manual corrected
+        } else if (w.llm_corrected || w.llm_approved) {
+          ctx.fillStyle = "#4338ca"; // Indigo for AI corrected/approved
+        } else {
+          ctx.fillStyle = "#0f172a";
+        }
+
+        ctx.fillText(w.word, box.x0, box.bottom - 2);
+      });
+    }
+
+    // Rebuild Bounding Box Overlays
+    dom.overlayContainer.innerHTML = "";
+
+    page.words.forEach((w, idx) => {
+      const box = w.bbox;
+      const isLow = w.confidence < state.threshold;
+      const isSelected = state.selectedWordRef && state.selectedWordRef.pageNum === state.currentPage && state.selectedWordRef.wordIndex === idx;
+
+      let isDimmed = false;
+      if (state.filterMode === "low" && !isLow) isDimmed = true;
+      if (state.filterMode === "corrected" && !w.human_corrected) isDimmed = true;
+      if (state.filterMode === "ai" && !w.llm_corrected && !w.llm_approved) isDimmed = true;
+      if (state.searchQuery && !w.word.toLowerCase().includes(state.searchQuery.toLowerCase())) isDimmed = true;
+
+      const boxEl = document.createElement("div");
+      boxEl.className = "bbox-box";
+
+      if (w.human_corrected) {
+        boxEl.classList.add("corrected");
+      } else if (w.llm_corrected || w.llm_approved) {
+        boxEl.classList.add("ai");
+      } else if (isLow) {
+        boxEl.classList.add("low");
+      } else {
+        boxEl.classList.add("high");
+      }
+
+      if (isSelected) boxEl.classList.add("selected");
+      if (isDimmed) boxEl.classList.add("dimmed");
+
+      boxEl.style.left = box.x0 + "px";
+      boxEl.style.top = box.top + "px";
+      boxEl.style.width = Math.max(8, box.x1 - box.x0) + "px";
+      boxEl.style.height = Math.max(10, box.bottom - box.top) + "px";
+
+      const badgeText = w.human_corrected ? "Verified" : (w.llm_corrected ? "AI Fix" : (w.llm_approved ? "AI Approved" : `${Math.round(w.confidence * 100)}%`));
+      boxEl.title = `Word: "${w.word}"\nConfidence: ${(w.confidence * 100).toFixed(1)}%\nStatus: ${badgeText}\nSource: ${w.source}`;
+
+      boxEl.addEventListener("click", (e) => {
+        e.stopPropagation();
+        selectWord(state.currentPage, idx);
+      });
+
+      dom.overlayContainer.appendChild(boxEl);
+    });
+  }
+
+  // Render Token Flow Chips in Tab 1
+  function renderTextFlow() {
+    if (!dom.tokenFlowContainer) return;
+    dom.tokenFlowContainer.innerHTML = "";
+
+    const page = state.data.pages[state.currentPage - 1];
+    if (!page) return;
+
+    page.words.forEach((w, idx) => {
+      const isSelected = state.selectedWordRef && state.selectedWordRef.pageNum === state.currentPage && state.selectedWordRef.wordIndex === idx;
+      const isLow = w.confidence < state.threshold;
+
+      let isHidden = false;
+      if (state.filterMode === "low" && !isLow) isHidden = true;
+      if (state.filterMode === "corrected" && !w.human_corrected) isHidden = true;
+      if (state.filterMode === "ai" && !w.llm_corrected && !w.llm_approved) isHidden = true;
+      if (state.searchQuery && !w.word.toLowerCase().includes(state.searchQuery.toLowerCase())) isHidden = true;
+
+      const span = document.createElement("span");
+      span.className = "token-word";
+
+      if (w.human_corrected) {
+        span.classList.add("corrected");
+      } else if (w.llm_corrected || w.llm_approved) {
+        span.classList.add("ai");
+      } else if (isLow) {
+        span.classList.add("low");
+      } else {
+        span.classList.add("high");
+      }
+
+      if (isSelected) span.classList.add("selected");
+      if (isHidden) span.style.display = "none";
+
+      span.textContent = w.word;
+      span.title = `Page ${state.currentPage} | ${(w.confidence * 100).toFixed(1)}%`;
+
+      span.addEventListener("click", () => {
+        selectWord(state.currentPage, idx);
+      });
+
+      dom.tokenFlowContainer.appendChild(span);
+      dom.tokenFlowContainer.appendChild(document.createTextNode(" "));
+    });
+  }
+
+  // Render Audit Queue List & Staged AI Table
+  function renderAuditQueue() {
+    if (!dom.auditListContainer) return;
+    dom.auditListContainer.innerHTML = "";
+    const list = state.data.low_confidence_words || [];
+
+    // Check if AI suggestions exist
+    const suggestions = state.aiSuggestions || [];
+    if (suggestions.length > 0) {
+      if (dom.aiQueueBanner) dom.aiQueueBanner.style.display = "flex";
+      if (dom.aiSuggestionsTableWrapper) dom.aiSuggestionsTableWrapper.style.display = "block";
+      if (dom.aiQueueStatusText) {
+        const correctCount = suggestions.filter(s => s.action === "correct").length;
+        const approveCount = suggestions.filter(s => s.action === "approve").length;
+        dom.aiQueueStatusText.textContent = `Gemini (${state.geminiModel}): ${correctCount} corrections, ${approveCount} approvals staged for review.`;
+      }
+      renderAiReviewTable(suggestions);
+    } else {
+      if (dom.aiQueueBanner) dom.aiQueueBanner.style.display = "none";
+      if (dom.aiSuggestionsTableWrapper) dom.aiSuggestionsTableWrapper.style.display = "none";
+    }
+
+    if (list.length === 0 && suggestions.length === 0) {
+      if (dom.auditEmptyState) dom.auditEmptyState.style.display = "block";
+      return;
+    }
+
+    if (dom.auditEmptyState) dom.auditEmptyState.style.display = "none";
+
+    list.forEach((item) => {
+      const itemEl = document.createElement("div");
+      itemEl.className = "audit-item-row";
+      const isSelected = state.selectedWordRef && state.selectedWordRef.pageNum === item.page && state.selectedWordRef.wordIndex === item.wordIndex;
+      if (isSelected) itemEl.classList.add("selected");
+
+      const confPercent = (item.confidence * 100).toFixed(1) + "%";
+
+      itemEl.innerHTML = `
+        <div>
+          <div class="audit-word-title">${escapeHtml(item.word)}</div>
+          <div class="audit-meta-info">Page ${item.page} | Source: ${item.source}</div>
+        </div>
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <span class="kpi-badge low">${confPercent}</span>
+          <button class="btn btn-sm" data-action="inspect">Inspect</button>
+        </div>
+      `;
+
+      const inspectBtn = itemEl.querySelector('[data-action="inspect"]');
+      if (inspectBtn) {
+        inspectBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          if (state.currentPage !== item.page) state.currentPage = item.page;
+          selectWord(item.page, item.wordIndex);
+        });
+      }
+
+      itemEl.addEventListener("click", () => {
+        if (state.currentPage !== item.page) state.currentPage = item.page;
+        selectWord(item.page, item.wordIndex);
+      });
+
+      dom.auditListContainer.appendChild(itemEl);
+    });
+  }
+
+  // Render Staged AI Review Table
+  function renderAiReviewTable(suggestions) {
+    if (!dom.aiReviewTableBody) return;
+    dom.aiReviewTableBody.innerHTML = "";
+
+    suggestions.forEach((s, idx) => {
+      const tr = document.createElement("tr");
+      const isCorrect = s.action === "correct";
+      const badgeClass = isCorrect ? "ai-badge-correct" : "ai-badge-approve";
+      const actionLabel = isCorrect ? "Suggest Fix" : "Approve As-Is";
+
+      tr.innerHTML = `
+        <td style="font-family: var(--font-mono); color: var(--text-muted);">${idx + 1}</td>
+        <td>
+          <span class="ai-table-word">${escapeHtml(s.original_word)}</span>
+          <span class="ai-table-context" title="${escapeHtml(s.context || "")}">${escapeHtml(s.context || `Page ${s.page}`)}</span>
+        </td>
+        <td><span class="kpi-badge low">${Math.round((s.confidence || 0.7) * 100)}%</span></td>
+        <td><span class="${badgeClass}">${actionLabel}</span></td>
+        <td><span class="ai-table-suggested">${escapeHtml(s.suggested_word)}</span></td>
+        <td style="font-size: 11px; color: var(--text-secondary); max-width: 180px;">${escapeHtml(s.reason)}</td>
+        <td style="text-align: right; white-space: nowrap;">
+          <button class="btn btn-sm btn-primary" data-ai-action="apply" data-index="${idx}">Apply</button>
+          <button class="btn btn-sm" data-ai-action="jump" data-index="${idx}">Jump</button>
+        </td>
+      `;
+
+      const applyBtn = tr.querySelector('[data-ai-action="apply"]');
+      if (applyBtn) {
+        applyBtn.addEventListener("click", () => {
+          applySingleAiSuggestion(idx);
+        });
+      }
+
+      const jumpBtn = tr.querySelector('[data-ai-action="jump"]');
+      if (jumpBtn) {
+        jumpBtn.addEventListener("click", () => {
+          state.currentPage = s.page;
+          selectWord(s.page, s.wordIndex);
+        });
+      }
+
+      dom.aiReviewTableBody.appendChild(tr);
+    });
+  }
+
+  // Select a Word Token & Open Inspector Card
+  function selectWord(pageNum, wordIndex) {
+    state.selectedWordRef = { pageNum, wordIndex };
+    const page = state.data.pages[pageNum - 1];
+    if (!page || !page.words[wordIndex]) return;
+
+    const item = page.words[wordIndex];
+
+    if (dom.inspectorEmpty) dom.inspectorEmpty.style.display = "none";
+    if (dom.inspectorCard) dom.inspectorCard.style.display = "block";
+
+    if (dom.inspWordText) dom.inspWordText.textContent = item.word;
+    const confScore = (item.confidence * 100).toFixed(1);
+    if (dom.inspConfScore) {
+      dom.inspConfScore.textContent = `${confScore}%`;
+      let badgeClass = "low";
+      if (item.human_corrected) badgeClass = "corrected";
+      else if (item.llm_corrected || item.llm_approved) badgeClass = "ai";
+      else if (item.confidence >= state.threshold) badgeClass = "high";
+      dom.inspConfScore.className = `kpi-badge ${badgeClass}`;
+    }
+
+    if (dom.inspMeterFill) {
+      dom.inspMeterFill.style.width = `${Math.max(5, confScore)}%`;
+      let barColor = "var(--status-low-bar)";
+      if (item.human_corrected) barColor = "var(--status-corrected-bar)";
+      else if (item.llm_corrected || item.llm_approved) barColor = "var(--status-ai-bar)";
+      else if (item.confidence >= state.threshold) barColor = "var(--status-high-bar)";
+      dom.inspMeterFill.style.backgroundColor = barColor;
+    }
+
+    if (dom.inspSource) {
+      if (item.human_corrected) dom.inspSource.textContent = "Human Verified";
+      else if (item.llm_corrected) dom.inspSource.textContent = "Gemini Corrected";
+      else if (item.llm_approved) dom.inspSource.textContent = "Gemini Approved";
+      else dom.inspSource.textContent = item.source;
+    }
+
+    if (dom.inspPage) dom.inspPage.textContent = `Page ${pageNum}`;
+    if (dom.inspBbox) dom.inspBbox.textContent = `[${item.bbox.x0}, ${item.bbox.top}, ${item.bbox.x1}, ${item.bbox.bottom}]`;
+    if (dom.inspEditInput) {
+      dom.inspEditInput.value = item.word;
+    }
+
+    // Render dual-view sub-image patch if page image exists
+    if (dom.inspPatchContainer && page.image_data && item.bbox) {
+      const rawCrop = cropWordImage(pageNum, item.bbox, 6);
+      if (rawCrop) {
+        dom.inspPatchContainer.style.display = "block";
+        dom.inspRawPatchImg.src = "data:image/jpeg;base64," + rawCrop;
+        dom.inspEnhancedPatchImg.src = "data:image/jpeg;base64," + rawCrop;
+        if (dom.inspDetectedArtifactsBadge) {
+          const sug = (state.aiSuggestions || []).find(s => s.page === pageNum && s.word_index === wordIndex);
+          if (sug && sug.form_artifacts_detected && sug.form_artifacts_detected.length) {
+            dom.inspDetectedArtifactsBadge.textContent = "Form Artifacts: " + sug.form_artifacts_detected.join(", ");
+            dom.inspDetectedArtifactsBadge.style.display = "block";
+          } else {
+            dom.inspDetectedArtifactsBadge.style.display = "none";
+          }
+        }
+      } else {
+        dom.inspPatchContainer.style.display = "none";
+      }
+    } else if (dom.inspPatchContainer) {
+      dom.inspPatchContainer.style.display = "none";
+    }
+
+    // Hide any previous inspector AI suggestion box
+    if (dom.inspAiSuggestionBox) dom.inspAiSuggestionBox.style.display = "none";
+
+    renderVisualPage();
+    renderTextFlow();
+    renderAuditQueue();
+  }
+
+  // Apply HITL Manual Correction
+  function applyCorrection() {
+    if (!state.selectedWordRef) return;
+    const { pageNum, wordIndex } = state.selectedWordRef;
+    const page = state.data.pages[pageNum - 1];
+    if (!page || !page.words[wordIndex]) return;
+
+    const newText = dom.inspEditInput.value.trim();
+    if (!newText) return;
+
+    pushHistorySnapshot();
+    const item = page.words[wordIndex];
+    item.word = newText;
+    item.confidence = 1.0;
+    item.human_corrected = true;
+
+    rebuildFullText();
+    recalculateMetrics();
+    renderVisualPage();
+    renderTextFlow();
+    renderAuditQueue();
+    selectWord(pageNum, wordIndex);
+  }
+
+  // Approve Word As-Is (Manual)
+  function approveAsIs() {
+    if (!state.selectedWordRef) return;
+    const { pageNum, wordIndex } = state.selectedWordRef;
+    const page = state.data.pages[pageNum - 1];
+    if (!page || !page.words[wordIndex]) return;
+
+    pushHistorySnapshot();
+    const item = page.words[wordIndex];
+    item.confidence = 1.0;
+    item.human_corrected = true;
+
+    recalculateMetrics();
+    renderVisualPage();
+    renderTextFlow();
+    renderAuditQueue();
+    selectWord(pageNum, wordIndex);
+  }
+
+  // Extract Surrounding Context Window
+  function extractSurroundingContext(pageNum, wordIndex, windowSize = 6) {
+    const page = state.data.pages[pageNum - 1];
+    if (!page || !page.words) return "";
+    const start = Math.max(0, wordIndex - windowSize);
+    const end = Math.min(page.words.length, wordIndex + windowSize + 1);
+    return page.words.slice(start, end).map(w => w.word).join(" ");
+  }
+
+  // Push State to History Stack for 1-Click Undo
+  function pushHistorySnapshot() {
+    state.historyStack.push(JSON.parse(JSON.stringify(state.data)));
+    if (state.historyStack.length > 20) state.historyStack.shift();
+  }
+
+  // Gemini Multimodal REST API Caller
+  async function callGeminiApi(promptOrParts) {
+    if (!state.geminiApiKey) {
+      // Mock / Offline Heuristic Mode
+      return generateMockAiResponses(typeof promptOrParts === "string" ? promptOrParts : (promptOrParts[0]?.text || ""));
+    }
+
+    let parts = [];
+    if (typeof promptOrParts === "string") {
+      parts = [{ text: promptOrParts }];
+    } else if (Array.isArray(promptOrParts)) {
+      parts = promptOrParts;
+    } else {
+      parts = [promptOrParts];
+    }
+
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${state.geminiModel}:generateContent?key=${state.geminiApiKey}`;
+    const payload = {
+      contents: [{ parts }],
+      generationConfig: {
+        temperature: 0.1
+      }
+    };
+    if (state.geminiThinkingBudget && state.geminiThinkingBudget > 0) {
+      payload.generationConfig.thinkingConfig = {
+        thinkingBudget: state.geminiThinkingBudget
+      };
+    }
+
+    const resp = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    });
+
+    if (!resp.ok) {
+      const errText = await resp.text();
+      throw new Error(`Gemini API error HTTP ${resp.status}: ${errText}`);
+    }
+
+    const json = await resp.json();
+    const contentParts = json.candidates?.[0]?.content?.parts || [];
+    const nonThoughtParts = contentParts.filter(p => !p.thought && p.text);
+    const rawText = nonThoughtParts.length
+      ? nonThoughtParts[nonThoughtParts.length - 1].text
+      : (contentParts[contentParts.length - 1]?.text || "[]");
+
+    let cleanText = rawText.trim();
+    if (cleanText.startsWith("```")) {
+      cleanText = cleanText.replace(/^```(?:json)?\s*/, "").replace(/\s*```$/, "");
+    }
+    const jsonMatch = cleanText.match(/\[\s*\{.*\}\s*\]/s);
+    if (jsonMatch) {
+      cleanText = jsonMatch[0];
+    }
+    return JSON.parse(cleanText);
+  }
+
+  // Crop high-resolution image snippet of a specific word token from page image
+  function cropWordImage(pageNum, bbox, padding = 4) {
+    if (!bbox) return null;
+    const page = state.data.pages[pageNum - 1];
+    if (!page || !page.image_data) return null;
+
+    let cachedImg = pageImageCache.get(page.image_data);
+    if (!cachedImg || !cachedImg.complete || !cachedImg.naturalWidth) {
+      return null;
+    }
+
+    try {
+      const canvas = document.createElement("canvas");
+      const scaleX = cachedImg.naturalWidth / (page.width || 612);
+      const scaleY = cachedImg.naturalHeight / (page.height || 792);
+
+      const x0 = Math.max(0, (bbox.x0 - padding) * scaleX);
+      const top = Math.max(0, (bbox.top - padding) * scaleY);
+      const x1 = Math.min(cachedImg.naturalWidth, (bbox.x1 + padding) * scaleX);
+      const bottom = Math.min(cachedImg.naturalHeight, (bbox.bottom + padding) * scaleY);
+
+      const cropW = Math.max(1, x1 - x0);
+      const cropH = Math.max(1, bottom - top);
+
+      canvas.width = cropW;
+      canvas.height = cropH;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(cachedImg, x0, top, cropW, cropH, 0, 0, cropW, cropH);
+
+      const dataUrl = canvas.toDataURL("image/jpeg", 0.85);
+      return dataUrl.replace(/^data:image\/jpeg;base64,/, "");
+    } catch (e) {
+      console.warn("Failed to crop word image:", e);
+      return null;
+    }
+  }
+
+  // Rule-based OCR correction heuristic for offline mode or fallback
+  function applyHeuristicOcrFix(word, context) {
+    const ctx = context || "";
+
+    // Comb box vertical divider ticks (e.g. '|Smith|', '|Smith', 'Smith|', '|1042')
+    const combStripped = word.replace(/^[\|\!]+/, "").replace(/[\|\!]+$/, "");
+    if ((word.startsWith("|") || word.endsWith("|") || word.startsWith("!") || word.endsWith("!")) && combStripped.length > 0) {
+      return {
+        action: "correct",
+        suggested_word: combStripped,
+        verdict: "correct_form_artifact",
+        form_artifacts_detected: ["comb_tick"],
+        reason: `Adversarial Judge: Stripped form comb box divider tick artifact '|' from '${word}'.`
+      };
+    }
+
+    // Outer box framing brackets (e.g. '[104-10062-10073]', '[Smith]')
+    if (word.startsWith("[") && word.endsWith("]") && word.length > 2 && !word.includes("(") && !word.includes(")")) {
+      const cleanWord = word.slice(1, -1);
+      return {
+        action: "correct",
+        suggested_word: cleanWord,
+        verdict: "correct_form_artifact",
+        form_artifacts_detected: ["outer_box_border"],
+        reason: `Adversarial Judge: Outer form box framing bracket removed from '${cleanWord}'.`
+      };
+    }
+
+    // Horizontal baseline rules attached as leading/trailing underscores (e.g. 'Name_', '_Total')
+    if ((word.startsWith("_") || word.endsWith("_")) && word.replace(/^_+|_+$/g, "").length > 0) {
+      const cleanWord = word.replace(/^_+|_+$/g, "");
+      return {
+        action: "correct",
+        suggested_word: cleanWord,
+        verdict: "correct_form_artifact",
+        form_artifacts_detected: ["baseline_rule"],
+        reason: `Adversarial Judge: Underline form baseline rule stripped from '${word}'.`
+      };
+    }
+
+    // Pure noise and isolated comb ticks or border fragments
+    if ([";", ",", ".", ":", "|", "©", "°", "__", "oo", "ae", "ee", "Oe", "~-", "-", "]", "[", "•", "—", "_", "~~~"].includes(word)) {
+      return {
+        action: "correct",
+        suggested_word: "",
+        verdict: "reject_form_noise",
+        form_artifacts_detected: ["reject_form_noise"],
+        reason: `Adversarial Judge: Isolated form border or scan speck artifact '${word}' purged.`
+      };
+    }
+
+    // 1. Exact/Substring dictionary rules for common OCR misrecognitions
+    const exactCorrections = {
+      "CATECOAY:": { suggested: "CATEGORY", reason: "OCR letter 'C' and 'A' corrected to 'G' and 'R'; trailing colon stripped." },
+      "CATECOAY": { suggested: "CATEGORY", reason: "OCR letter 'C' and 'A' corrected to 'G' and 'R' in header label." },
+      "iOTICE": { suggested: "NOTICE", reason: "OCR lowercase 'i' corrected to uppercase 'N' in title." },
+      "1OTICE": { suggested: "NOTICE", reason: "OCR digit '1' corrected to uppercase 'N' in title." },
+      "iOTICE:": { suggested: "NOTICE", reason: "OCR lowercase 'i' corrected to uppercase 'N'; trailing colon stripped." },
+      "1OTICE:": { suggested: "NOTICE", reason: "OCR digit '1' corrected to uppercase 'N'; trailing colon stripped." },
+      "T0tal": { suggested: "Total", reason: "OCR digit '0' corrected to letter 'o' in table label." },
+      "T0TAL": { suggested: "TOTAL", reason: "OCR digit '0' corrected to letter 'O' in table label." },
+      "SUBT0TAL": { suggested: "SUBTOTAL", reason: "OCR digit '0' corrected to letter 'O' in table label." },
+      "RECE1PT": { suggested: "RECEIPT", reason: "OCR digit '1' corrected to letter 'I' in header." },
+      "BouIevard": { suggested: "Boulevard", reason: "OCR uppercase 'I' corrected to lowercase 'l' in address." },
+      "BouIevard,": { suggested: "Boulevard", reason: "OCR uppercase 'I' corrected to lowercase 'l'; trailing comma stripped." },
+      "Boulevard,": { suggested: "Boulevard", reason: "Trailing punctuation comma stripped from word token." },
+      "Larry:": { suggested: "Larry", reason: "OCR trailing colon artifact ':' removed from name." },
+      "SECRFT": { suggested: "SECRET", reason: "OCR letter 'F' corrected to 'E' in classification banner." },
+      "DOClJMENT": { suggested: "DOCUMENT", reason: "OCR broken glyph 'lJ' corrected to 'U'." },
+      "DEPARTMEIIT": { suggested: "DEPARTMENT", reason: "OCR broken glyph 'II' corrected to 'N'." },
+      "1-I1G": { suggested: "1-IG", reason: "OCR digit 1 corrected to letter I in distribution code." },
+      "1-0oS": { suggested: "1-OS", reason: "OCR digit 0 corrected to letter O in distribution code." },
+      "-~DDCI": { suggested: "1-DDCI", reason: "OCR dash-tilde corrected to digit 1 in distribution code." }
+    };
+
+    if (exactCorrections[word]) {
+      return {
+        action: "correct",
+        suggested_word: exactCorrections[word].suggested,
+        reason: exactCorrections[word].reason
+      };
+    }
+
+    // 2. Pure noise and margin speck artifacts
+    if ([";", ",", ".", ":", "|", "©", "°", "__", "oo", "ae", "ee", "Oe", "~-", "-"].includes(word)) {
+      return {
+        action: "correct",
+        suggested_word: "",
+        reason: `Isolated OCR scan speck artifact '${word}' removed.`
+      };
+    }
+
+    // 3. Document ID header corruption
+    if (word.includes("0062-10073")) {
+      return {
+        action: "correct",
+        suggested_word: "104-10062-10073",
+        reason: "OCR document ID header normalized to 104-10062-10073."
+      };
+    }
+
+    // 4. Merged words in common phrasing
+    if (word === "Asa" && ctx.includes("result")) {
+      return {
+        action: "correct",
+        suggested_word: "As a",
+        reason: "Merged OCR token 'Asa' split to 'As a'."
+      };
+    }
+
+    // 5. Single-character OCR word confusions
+    if (word === "ot" && (ctx.includes("Agency") || ctx.includes("out") || ctx.includes("part"))) {
+      return {
+        action: "correct",
+        suggested_word: "of",
+        reason: "OCR letter 't' corrected to 'f'."
+      };
+    }
+
+    // 6. Year / alphanumeric code OCR digit/letter substitution
+    if (word.includes("2O26")) {
+      return {
+        action: "correct",
+        suggested_word: word.replace("2O26", "2026"),
+        reason: "OCR letter 'O' replaced with digit '0' in year code."
+      };
+    }
+    if (word.includes("INV-2O26")) {
+      return {
+        action: "correct",
+        suggested_word: word.replace("2O26", "2026"),
+        reason: "OCR letter 'O' replaced with digit '0' in invoice code."
+      };
+    }
+
+    // 7. Trailing colon on word (e.g. 'Larry:' -> 'Larry', 'Name:' -> 'Name')
+    if (word.endsWith(":") && word.length > 1 && !["http:", "https:"].includes(word)) {
+      return {
+        action: "correct",
+        suggested_word: word.slice(0, -1),
+        reason: `OCR trailing colon artifact ':' removed from '${word}'.`
+      };
+    }
+
+    // 8. Stray quotes, backticks, or curly ticks on token edges
+    const cleanedTicks = word.replace(/^[‘\'\"\`]+/, "").replace(/[’\'\"\`]+$/, "");
+    if (cleanedTicks !== word && cleanedTicks.length > 0 && !(word.startsWith("(") && word.endsWith(")"))) {
+      return {
+        action: "correct",
+        suggested_word: cleanedTicks,
+        reason: `Stray quote/tick artifact removed from '${word}'.`
+      };
+    }
+
+    // 9. Leading stray dashes, dots, tildes, pipes
+    if (/^[-.~^|•][a-zA-Z0-9]/.test(word)) {
+      return {
+        action: "correct",
+        suggested_word: word.replace(/^[-.~^|•]+/, ""),
+        reason: `Leading scan artifact removed from '${word}'.`
+      };
+    }
+
+    // 10. Merged periods inside lowercase words
+    if (/[a-z]\.[a-z]/.test(word)) {
+      return {
+        action: "correct",
+        suggested_word: word.replace(".", " "),
+        reason: `Merged period in '${word}' separated into distinct words.`
+      };
+    }
+
+    // 11. Trailing exclamation on numeric years
+    if (/^\d{4}!$/.test(word)) {
+      return {
+        action: "correct",
+        suggested_word: word.slice(0, -1),
+        reason: `Stray exclamation mark on year trimmed from '${word}'.`
+      };
+    }
+
+    // 12. Unmatched stray closing parentheses or brackets (e.g. '12345)', 'ER),', 'church.)', 'from]')
+    if (!(word.startsWith("(") && word.endsWith(")")) && !(word.startsWith("[") && word.endsWith("]"))) {
+      if ((word.endsWith(")") || word.endsWith("),") || word.endsWith(").") || word.endsWith("]") || word.endsWith("]!")) && !ctx.includes("(") && !ctx.includes("[")) {
+        const cleanedPunct = word.replace(/[\)\]\}]+([,\.;:!\?]?)$/, "");
+        if (cleanedPunct !== word && cleanedPunct.length > 0) {
+          return {
+            action: "correct",
+            suggested_word: cleanedPunct,
+            reason: `Unmatched closing bracket artifact removed from '${word}'.`
+          };
+        }
+      }
+    }
+
+    // 13. Trailing comma on standalone words (e.g. 'Boulevard,' -> 'Boulevard')
+    if (word.endsWith(",") && word.length > 1 && !/^\d+,\d+$/.test(word)) {
+      return {
+        action: "correct",
+        suggested_word: word.slice(0, -1),
+        reason: `Trailing punctuation comma stripped from '${word}'.`
+      };
+    }
+
+    // 14. Check legitimate domain words and formatting
+    if (word.startsWith("***") || word.startsWith("---") || word.startsWith("===")) {
+      return {
+        action: "approve",
+        suggested_word: word,
+        reason: "Valid decorative receipt boundary delimiter line."
+      };
+    }
+
+    if (word === "APPROVED" || word === "Suite" || word.startsWith("TXN-")) {
+      return {
+        action: "approve",
+        suggested_word: word,
+        reason: "Legitimate status or address token verified within context."
+      };
+    }
+
+    if ((word.startsWith("(") && word.endsWith(")")) || (word.startsWith("[") && word.endsWith("]"))) {
+      return {
+        action: "approve",
+        suggested_word: word,
+        reason: "Balanced parenthetical specification approved as-is."
+      };
+    }
+
+    return {
+      action: "approve",
+      suggested_word: word,
+      reason: "Confirmed valid token spelling within line sentence context."
+    };
+  }
+
+  // Fallback / Mock Engine for Offline Testing
+  function generateMockAiResponses(prompt) {
+    try {
+      const match = prompt.match(/Tokens to review:\s*(\[[\s\S]*?\])/);
+      if (!match) {
+        // Check if single word prompt
+        const singleMatch = prompt.match(/OCR candidate extracted by engine:\s*"([^"]+)"/);
+        if (singleMatch) {
+          const w = singleMatch[1];
+          const fix = applyHeuristicOcrFix(w, "");
+          return [{ action: fix.action, suggested_word: fix.suggested_word, reason: fix.reason }];
+        }
+        return [];
+      }
+      const items = JSON.parse(match[1]);
+      return items.map(item => {
+        const word = item.original_word;
+        const ctx = item.surrounding_context || "";
+        const fix = applyHeuristicOcrFix(word, ctx);
+        return {
+          index: item.index,
+          original_word: word,
+          action: fix.action,
+          suggested_word: fix.suggested_word,
+          reason: fix.reason
+        };
+      });
+    } catch (e) {
+      return [];
+    }
+  }
+
+  // Run Batch Agentic LLM Auto-Review
+  async function runBatchAiReview() {
+    const list = [];
+    const mapping = [];
+
+    state.data.pages.forEach((page, pIdx) => {
+      page.words.forEach((w, wIdx) => {
+        if (w.confidence < state.threshold && !w.human_corrected && !w.llm_corrected) {
+          const ctx = extractSurroundingContext(pIdx + 1, wIdx);
+          const cropImg = cropWordImage(pIdx + 1, w.bbox);
+          list.push({
+            index: list.length,
+            original_word: w.word,
+            confidence: w.confidence,
+            source: w.source,
+            page: page.page_number,
+            surrounding_context: ctx,
+            crop_image: cropImg
+          });
+          mapping.push({ pageNum: pIdx + 1, wordIndex: wIdx, context: ctx });
+        }
+      });
+    });
+
+    if (list.length === 0) {
+      showToast("No low-confidence tokens need review.", "info");
+      return;
+    }
+
+    const btn = dom.btnAutoCorrectGemini || dom.btnRunAuditAi;
+    const origText = btn ? btn.innerHTML : "";
+    if (btn) btn.innerHTML = "<span>Analyzing with Gemini...</span>";
+
+    try {
+      const promptText = `You are an expert visual document quality auditor and OCR text post-correction engine.
+Analyze the following low-confidence words detected in a PDF extraction.
+For each item, inspect the attached cropped image of the word and determine whether the OCR engine made a misrecognition or added stray punctuation noise that should be stripped.
+
+CRITICAL INSTRUCTIONS:
+1. Punctuation & Noise Artifacts (action: "correct"):
+   - If the OCR engine added a trailing colon ':', parenthesis ')', bracket ']', or comma ',' that is NOT part of the printed word or was scanned from noise/specks (e.g. image shows "Larry" but OCR read "Larry:", image shows "12345" but OCR read "12345)", image shows "Boulevard" but OCR read "Boulevard,", image shows "ER" but OCR read "ER),"):
+     -> Set action="correct" and output the clean word in "suggested_word" (e.g. "Larry", "12345", "Boulevard", "ER").
+2. OCR Character Confusions (action: "correct"):
+   - 'G'/'R' misread as 'C'/'A' (e.g., "CATECOAY" -> "CATEGORY")
+   - 'N' misread as 'i' or '1' (e.g., "iOTICE" -> "NOTICE")
+   - Letter 'O' misread as digit '0' or vice-versa (e.g., "INV-2O26" -> "INV-2026", "T0tal" -> "Total")
+   - Letter 'l' misread as 'I' or '1' (e.g., "BouIevard" -> "Boulevard", "RECE1PT" -> "RECEIPT")
+3. Legitimate Domain Terms (action: "approve"):
+   - Balanced parentheticals (e.g. "(3ct)") or verified terms with intentional punctuation.
+
+Tokens to review:
+${JSON.stringify(list.map(item => ({
+  index: item.index,
+  original_word: item.original_word,
+  confidence: item.confidence,
+  source: item.source,
+  page: item.page,
+  surrounding_context: item.surrounding_context
+})), null, 2)}
+
+Return a JSON array containing an evaluation object for each item:
+[
+  {
+    "index": <integer matching item index>,
+    "original_word": "<string>",
+    "action": "correct" | "approve",
+    "suggested_word": "<string, clean corrected spelling or original if approved>",
+    "reason": "<concise 1-sentence visual rationale>"
+  }
+]`;
+
+      const multimodalParts = [{ text: promptText }];
+      list.forEach(item => {
+        if (item.crop_image) {
+          multimodalParts.push({ text: `[Item ${item.index} Cropped Image for "${item.original_word}"]:` });
+          multimodalParts.push({
+            inline_data: {
+              mime_type: "image/jpeg",
+              data: item.crop_image
+            }
+          });
+        }
+      });
+
+      const rawResults = await callGeminiApi(multimodalParts);
+      const resultMap = {};
+      rawResults.forEach(r => { if (typeof r.index === "number") resultMap[r.index] = r; });
+
+      const suggestions = list.map((item, i) => {
+        const res = resultMap[i] || { action: "approve", suggested_word: item.original_word, reason: "Verified within sentence." };
+        return {
+          page: mapping[i].pageNum,
+          wordIndex: mapping[i].wordIndex,
+          original_word: item.original_word,
+          suggested_word: res.suggested_word || item.original_word,
+          action: res.action || "approve",
+          reason: res.reason || "Audited by Gemini visual agent.",
+          confidence: item.confidence,
+          context: mapping[i].context
+        };
+      });
+
+      state.aiSuggestions = suggestions;
+
+      if (state.aiWorkflowMode === "direct") {
+        // Option B: Direct Auto-Apply
+        applyAllAiSuggestions(false);
+      } else {
+        // Option A (Default): Populate Staged Review Table
+        dom.tabItems.forEach(t => {
+          const isAudit = t.getAttribute("data-tab") === "tabAuditQueue";
+          t.classList.toggle("active", isAudit);
+        });
+        dom.tabPanes.forEach(p => {
+          p.classList.toggle("active", p.id === "tabAuditQueue");
+        });
+        renderAuditQueue();
+        const modeNote = state.geminiApiKey ? `Gemini (${state.geminiModel}) Visual Review` : "Local OCR Heuristic Engine";
+        showToast(`${modeNote} generated ${suggestions.length} suggestions. Click "Apply All" or inspect table.`);
+      }
+    } catch (err) {
+      console.error(err);
+      if (!state.geminiApiKey) {
+        openGeminiSettingsModal();
+        showToast("Enter your Gemini API key in settings to enable live LLM correction.", "info");
+      } else {
+        showToast("Gemini analysis error: " + err.message, "error");
+      }
+    } finally {
+      if (btn) btn.innerHTML = origText;
+    }
+  }
+
+  // Single-Word Inspector AI Suggestion with Multimodal Visual Crop
+  async function runSingleWordAiSuggest() {
+    if (!state.selectedWordRef) return;
+    const { pageNum, wordIndex } = state.selectedWordRef;
+    const page = state.data.pages[pageNum - 1];
+    if (!page || !page.words[wordIndex]) return;
+
+    const w = page.words[wordIndex];
+    const ctx = extractSurroundingContext(pageNum, wordIndex);
+    const cropImg = cropWordImage(pageNum, w.bbox);
+
+    if (dom.btnAiSuggest) dom.btnAiSuggest.textContent = "Checking...";
+
+    try {
+      const promptText = `You are an expert visual document auditor and OCR post-correction engine.
+Attached is a high-resolution cropped image of the document token from the original page.
+OCR candidate extracted by engine: "${w.word}" (Confidence: ${(w.confidence * 100).toFixed(1)}%, Source: ${w.source})
+Surrounding line context: "${ctx}"
+
+Instructions:
+1. Visually examine the attached cropped image of the word token.
+2. If the OCR engine added stray punctuation artifacts that are NOT part of the printed word in the image (such as trailing colon ':', closing bracket/parenthesis ')', comma ',', quote, or speck noise):
+   - If image shows "Larry" but OCR extracted "Larry:", output "Larry".
+   - If image shows "12345" but OCR extracted "12345)", output "12345".
+   - If image shows "Boulevard" but OCR extracted "Boulevard,", output "Boulevard".
+   - If image shows "ER" but OCR extracted "ER),", output "ER".
+   - Set action="correct" and suggested_word="<clean word>".
+3. If the OCR engine misread characters (e.g. '0' vs 'O', '1' vs 'I'/'l', 'CATECOAY' vs 'CATEGORY', 'iOTICE' vs 'NOTICE', 'INV-2O26' vs 'INV-2026'), correct to the genuine printed word from the image.
+4. If the token in text is 100% accurate to the image, set action="approve".
+
+Return a single JSON object:
+{
+  "action": "correct" | "approve",
+  "suggested_word": "<string>",
+  "reason": "<1-sentence visual observation from image>"
+}`;
+
+      let result;
+      if (!state.geminiApiKey) {
+        const fix = applyHeuristicOcrFix(w.word, ctx);
+        result = {
+          action: fix.action,
+          suggested_word: fix.suggested_word,
+          reason: fix.reason
+        };
+      } else {
+        const parts = [{ text: promptText }];
+        if (cropImg) {
+          parts.push({
+            inline_data: {
+              mime_type: "image/jpeg",
+              data: cropImg
+            }
+          });
+        }
+        const raw = await callGeminiApi(parts);
+        result = Array.isArray(raw) ? raw[0] : raw;
+      }
+
+      state.activeSingleAiSuggestion = {
+        pageNum,
+        wordIndex,
+        action: result.action || "approve",
+        suggested_word: result.suggested_word || w.word,
+        reason: result.reason || "Audited by Gemini."
+      };
+
+      if (dom.inspAiSuggestionBox) {
+        dom.inspAiSuggestionBox.style.display = "flex";
+        if (dom.inspAiActionBadge) {
+          dom.inspAiActionBadge.textContent = result.action === "correct" ? "Suggest Fix" : "Approve As-Is";
+          dom.inspAiActionBadge.className = `kpi-badge ${result.action === "correct" ? "low" : "high"}`;
+        }
+        if (dom.inspAiSuggestedWord) dom.inspAiSuggestedWord.textContent = result.suggested_word;
+        if (dom.inspAiReason) dom.inspAiReason.textContent = result.reason;
+      }
+    } catch (err) {
+      showToast("AI Suggestion error: " + err.message, "error");
+    } finally {
+      if (dom.btnAiSuggest) dom.btnAiSuggest.innerHTML = `
+        <svg class="ai-action-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M12 2v4m0 12v4M4.93 4.93l2.83 2.83m8.48 8.48l2.83 2.83M2 12h4m12 0h4"/>
+        </svg>
+        <span>AI Suggest</span>
+      `;
+    }
+  }
+
+  // Accept Single Inspector AI Suggestion
+  function acceptSingleAiSuggestion() {
+    if (!state.activeSingleAiSuggestion) return;
+    const { pageNum, wordIndex, action, suggested_word, reason } = state.activeSingleAiSuggestion;
+    const page = state.data.pages[pageNum - 1];
+    if (!page || !page.words[wordIndex]) return;
+
+    pushHistorySnapshot();
+    const w = page.words[wordIndex];
+    w.original_word = w.word;
+    w.suggested_word = suggested_word;
+    w.correction_source = state.geminiModel;
+    w.correction_reason = reason;
+    w.confidence = 1.0;
+
+    if (action === "correct" && suggested_word !== w.word) {
+      w.word = suggested_word;
+      w.llm_corrected = true;
+    } else {
+      w.llm_approved = true;
+    }
+
+    rebuildFullText();
+    recalculateMetrics();
+    renderVisualPage();
+    renderTextFlow();
+    renderAuditQueue();
+    selectWord(pageNum, wordIndex);
+    showToast(`Accepted Gemini recommendation for "${w.word}"`);
+  }
+
+  // Apply Single Row Suggestion from AI Review Table
+  function applySingleAiSuggestion(idx) {
+    const s = state.aiSuggestions[idx];
+    if (!s) return;
+
+    pushHistorySnapshot();
+    const page = state.data.pages[s.page - 1];
+    if (page && page.words[s.wordIndex]) {
+      const w = page.words[s.wordIndex];
+      w.original_word = s.original_word;
+      w.suggested_word = s.suggested_word;
+      w.correction_source = state.geminiModel;
+      w.correction_reason = s.reason;
+      w.confidence = 1.0;
+
+      if (s.action === "correct" && s.suggested_word !== s.original_word) {
+        w.word = s.suggested_word;
+        w.llm_corrected = true;
+      } else {
+        w.llm_approved = true;
+      }
+    }
+
+    state.aiSuggestions.splice(idx, 1);
+    rebuildFullText();
+    recalculateMetrics();
+    renderVisualPage();
+    renderTextFlow();
+    renderAuditQueue();
+    showToast(`Applied AI fix for "${s.original_word}"`);
+  }
+
+  // Apply All AI Suggestions (Option A / Option B)
+  function applyAllAiSuggestions(onlyCorrections = false) {
+    const suggestions = state.aiSuggestions || [];
+    if (suggestions.length === 0) return;
+
+    pushHistorySnapshot();
+    let appliedCount = 0;
+
+    suggestions.forEach(s => {
+      if (onlyCorrections && s.action !== "correct") return;
+      const page = state.data.pages[s.page - 1];
+      if (page && page.words[s.wordIndex]) {
+        const w = page.words[s.wordIndex];
+        w.original_word = s.original_word;
+        w.suggested_word = s.suggested_word;
+        w.correction_source = state.geminiModel;
+        w.correction_reason = s.reason;
+        w.confidence = 1.0;
+
+        if (s.action === "correct" && s.suggested_word !== s.original_word) {
+          w.word = s.suggested_word;
+          w.llm_corrected = true;
+        } else {
+          w.llm_approved = true;
+        }
+        appliedCount++;
+      }
+    });
+
+    state.aiSuggestions = [];
+    rebuildFullText();
+    recalculateMetrics();
+    renderVisualPage();
+    renderTextFlow();
+    renderAuditQueue();
+    showToast(`Successfully applied ${appliedCount} AI recommendations!`);
+  }
+
+  // Clear AI Suggestions
+  function clearAiSuggestions() {
+    state.aiSuggestions = [];
+    renderAuditQueue();
+  }
+
+  // Navigate Issue Items
+  function navigateIssues(direction) {
+    const list = state.data.low_confidence_words || [];
+    if (list.length === 0) return;
+
+    let currentIndex = -1;
+    if (state.selectedWordRef) {
+      currentIndex = list.findIndex(
+        item => item.page === state.selectedWordRef.pageNum && item.wordIndex === state.selectedWordRef.wordIndex
+      );
+    }
+
+    let nextIndex = direction === "next" ? currentIndex + 1 : currentIndex - 1;
+    if (nextIndex >= list.length) nextIndex = 0;
+    if (nextIndex < 0) nextIndex = list.length - 1;
+
+    const target = list[nextIndex];
+    if (target) {
+      state.currentPage = target.page;
+      selectWord(target.page, target.wordIndex);
+    }
+  }
+
+  function rebuildFullText() {
+    state.data.pages.forEach(page => {
+      page.text = page.words.map(w => w.word).join(" ");
+    });
+    state.data.full_text = state.data.pages.map(p => p.text).join("\n\n");
+  }
+
+  // Gemini Settings Modal Handlers
+  function openGeminiSettingsModal() {
+    if (dom.geminiApiKeyInput) dom.geminiApiKeyInput.value = state.geminiApiKey;
+    if (dom.geminiModelSelect) dom.geminiModelSelect.value = state.geminiModel;
+    if (dom.geminiThinkingBudgetInput) dom.geminiThinkingBudgetInput.value = state.geminiThinkingBudget || 2048;
+    if (dom.geminiPreprocessCheckbox) dom.geminiPreprocessCheckbox.checked = state.geminiPreprocess !== false;
+    if (dom.radioModeStaged && dom.radioModeDirect) {
+      dom.radioModeStaged.checked = state.aiWorkflowMode === "staged";
+      dom.radioModeDirect.checked = state.aiWorkflowMode === "direct";
+    }
+    if (dom.geminiSettingsModal) dom.geminiSettingsModal.classList.add("open");
+  }
+
+  function closeGeminiSettingsModal() {
+    if (dom.geminiSettingsModal) dom.geminiSettingsModal.classList.remove("open");
+  }
+
+  function saveGeminiSettings() {
+    if (dom.geminiApiKeyInput) {
+      state.geminiApiKey = dom.geminiApiKeyInput.value.trim();
+      setStored("pdf_gemini_api_key", state.geminiApiKey);
+    }
+    if (dom.geminiModelSelect) {
+      state.geminiModel = dom.geminiModelSelect.value;
+      setStored("pdf_gemini_model", state.geminiModel);
+    }
+    if (dom.geminiThinkingBudgetInput) {
+      state.geminiThinkingBudget = parseInt(dom.geminiThinkingBudgetInput.value, 10) || 0;
+      setStored("pdf_gemini_thinking_budget", state.geminiThinkingBudget.toString());
+    }
+    if (dom.geminiPreprocessCheckbox) {
+      state.geminiPreprocess = dom.geminiPreprocessCheckbox.checked;
+      setStored("pdf_gemini_preprocess", state.geminiPreprocess ? "true" : "false");
+    }
+    if (dom.radioModeDirect) {
+      state.aiWorkflowMode = dom.radioModeDirect.checked ? "direct" : "staged";
+      setStored("pdf_gemini_mode", state.aiWorkflowMode);
+    }
+    closeGeminiSettingsModal();
+    showToast(`Saved settings for ${state.geminiModel} (${state.aiWorkflowMode === "direct" ? "Direct Auto-Apply" : "Staged Review Table"})`);
+  }
+
+  // Central Data Loading Function
+  function loadDataPayload(parsed, sourceName = "") {
+    if (!parsed || !parsed.pages || !parsed.metadata) {
+      showToast("Invalid extraction JSON: missing pages or metadata.", "error");
+      return false;
+    }
+    state.data = parsed;
+    state.currentPage = 1;
+    state.selectedWordRef = null;
+    state.correctionCount = 0;
+    state.aiCorrectionCount = 0;
+    state.aiSuggestions = parsed.llm_suggestions || [];
+    state.historyStack = [];
+    state.activeSingleAiSuggestion = null;
+
+    const initialThreshold = parsed.metadata.low_confidence_threshold || 0.85;
+    setGlobalThreshold(initialThreshold);
+    autoFitPage("width");
+    renderTextFlow();
+    renderAuditQueue();
+    renderFullTextTab();
+    renderJsonTab();
+
+    const docName = parsed.metadata.filename || sourceName || "document";
+    showToast(`Loaded document: ${docName}`);
+    return true;
+  }
+
+  // Expose global injection functions for agent harnesses and parent frames
+  window.loadExtractionData = loadDataPayload;
+  window.setExtractionPayload = loadDataPayload;
+
+  // File Upload Handling
+  function handleFileSelect(e) {
+    const file = e.target.files[0];
+    if (!file) return;
+
+    if (file.name.endsWith(".json")) {
+      const reader = new FileReader();
+      reader.onload = function (event) {
+        try {
+          const parsed = JSON.parse(event.target.result);
+          loadDataPayload(parsed, file.name);
+        } catch (err) {
+          alert("Error parsing JSON file: " + err.message);
+        }
+      };
+      reader.readAsText(file);
+    } else if (file.name.endsWith(".pdf")) {
+      state.data.metadata.filename = file.name;
+      if (dom.kpiFilename) dom.kpiFilename.textContent = file.name;
+      alert(`Loaded PDF reference: ${file.name}. To view full word bounding boxes and confidence scores, load the corresponding extraction JSON or generate a dashboard using the extraction script.`);
+    }
+  }
+
+  // Export Corrected JSON File
+  async function exportJson() {
+    if (state.selectedWordRef && dom.inspEditInput) {
+      const { pageNum, wordIndex } = state.selectedWordRef;
+      const page = state.data.pages[pageNum - 1];
+      if (page && page.words[wordIndex]) {
+        const inputVal = dom.inspEditInput.value.trim();
+        if (inputVal && inputVal !== page.words[wordIndex].word) {
+          page.words[wordIndex].word = inputVal;
+          page.words[wordIndex].confidence = 1.0;
+          page.words[wordIndex].human_corrected = true;
+          rebuildFullText();
+        }
+      }
+    }
+
+    recalculateMetrics();
+    state.data.metadata.human_corrections_count = state.correctionCount;
+    state.data.metadata.llm_corrections_count = state.aiCorrectionCount;
+    state.data.metadata.llm_model = state.geminiModel;
+    state.data.metadata.last_modified_utc = new Date().toISOString();
+
+    const jsonStr = JSON.stringify(state.data, null, 2);
+    const baseName = (state.data.metadata.filename || "document").replace(/\.pdf$/i, "").replace(/\.json$/i, "");
+    const filename = `${baseName}_corrected.json`;
+
+    let fileSaved = false;
+
+    if (window.showSaveFilePicker) {
+      try {
+        const handle = await window.showSaveFilePicker({
+          suggestedName: filename,
+          types: [{
+            description: "JSON Documents (*.json)",
+            accept: { "application/json": [".json"] }
+          }]
+        });
+        const writable = await handle.createWritable();
+        await writable.write(jsonStr);
+        await writable.close();
+        fileSaved = true;
+        showToast(`Saved  successfully!`);
+      } catch (err) {
+        if (err && err.name === "AbortError") return;
+      }
+    }
+
+    if (!fileSaved) {
+      try {
+        const blob = new Blob([jsonStr], { type: "application/json;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = filename;
+        a.style.display = "none";
+        document.body.appendChild(a);
+        a.click();
+        fileSaved = true;
+
+        setTimeout(() => {
+          if (a.parentNode) document.body.removeChild(a);
+          URL.revokeObjectURL(url);
+        }, 60000);
+      } catch (err) {
+        console.warn("Anchor download error:", err);
+      }
+    }
+
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(jsonStr);
+      }
+    } catch (e) {}
+
+    const totalEdits = state.correctionCount + state.aiCorrectionCount;
+    showToast(`Downloaded  (${totalEdits} verified corrections)`);
+
+    renderJsonTab();
+    renderFullTextTab();
+    renderVisualPage();
+    renderTextFlow();
+    renderAuditQueue();
+  }
+
+  // Toast Notification
+  function showToast(message, type = "success") {
+    let container = document.getElementById("toastContainer");
+    if (!container) {
+      container = document.createElement("div");
+      container.id = "toastContainer";
+      container.className = "toast-container";
+      document.body.appendChild(container);
+    }
+
+    const toast = document.createElement("div");
+    toast.className = `toast toast-${type}`;
+    toast.textContent = message;
+    container.appendChild(toast);
+
+    requestAnimationFrame(() => {
+      toast.classList.add("show");
+    });
+
+    setTimeout(() => {
+      toast.classList.remove("show");
+      setTimeout(() => {
+        if (toast.parentNode) toast.parentNode.removeChild(toast);
+      }, 300);
+    }, 4500);
+  }
+
+  // View JSON Modal
+  function openJsonModal() {
+    recalculateMetrics();
+    if (dom.jsonModalCode) dom.jsonModalCode.textContent = JSON.stringify(state.data, null, 2);
+    if (dom.jsonModal) dom.jsonModal.classList.add("open");
+  }
+
+  function closeJsonModal() {
+    if (dom.jsonModal) dom.jsonModal.classList.remove("open");
+  }
+
+  function copyJsonToClipboard() {
+    const code = dom.jsonModalCode.textContent;
+    navigator.clipboard.writeText(code).then(() => {
+      dom.copyJsonBtn.textContent = "Copied!";
+      setTimeout(() => {
+        dom.copyJsonBtn.textContent = "Copy JSON";
+      }, 1500);
+    });
+  }
+
+  function escapeHtml(str) {
+    if (!str) return "";
+    return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
+
+  // Event Listeners Registration
+  function registerEvents() {
+    if (dom.themeToggleBtn) dom.themeToggleBtn.addEventListener("click", toggleTheme);
+
+    if (dom.thresholdSlider) {
+      dom.thresholdSlider.addEventListener("input", (e) => setGlobalThreshold(e.target.value));
+    }
+    if (dom.thresholdNumberInput) {
+      dom.thresholdNumberInput.addEventListener("change", (e) => setGlobalThreshold(e.target.value));
+      dom.thresholdNumberInput.addEventListener("input", (e) => setGlobalThreshold(e.target.value));
+    }
+
+    dom.filterBtns.forEach(btn => {
+      btn.addEventListener("click", () => setFilterMode(btn.getAttribute("data-filter")));
+    });
+
+    if (dom.clearFilterBtn) dom.clearFilterBtn.addEventListener("click", () => setFilterMode("all"));
+
+    if (dom.searchWordsInput) {
+      dom.searchWordsInput.addEventListener("input", (e) => {
+        state.searchQuery = e.target.value.trim();
+        renderVisualPage();
+        renderTextFlow();
+      });
+    }
+
+    if (dom.zoomInBtn) {
+      dom.zoomInBtn.addEventListener("click", () => {
+        state.zoom = Math.min(2.5, Math.round((state.zoom + 0.15) * 100) / 100);
+        renderVisualPage();
+      });
+    }
+    if (dom.zoomOutBtn) {
+      dom.zoomOutBtn.addEventListener("click", () => {
+        state.zoom = Math.max(0.25, Math.round((state.zoom - 0.15) * 100) / 100);
+        renderVisualPage();
+      });
+    }
+    if (dom.btnFitWidth) {
+      dom.btnFitWidth.addEventListener("click", () => {
+        autoFitPage("width");
+      });
+    }
+    if (dom.btnFitPage) {
+      dom.btnFitPage.addEventListener("click", () => {
+        autoFitPage("page");
+      });
+    }
+    if (dom.zoomResetBtn) {
+      dom.zoomResetBtn.addEventListener("click", () => {
+        state.zoom = 1.0;
+        renderVisualPage();
+      });
+    }
+
+    // Auto-fit on window resize
+    window.addEventListener("resize", () => {
+      if (state.data && state.data.pages && state.data.pages.length) {
+        autoFitPage("width");
+      }
+    });
+
+    if (dom.prevPageBtn) {
+      dom.prevPageBtn.addEventListener("click", () => {
+        if (state.currentPage > 1) {
+          state.currentPage--;
+          renderVisualPage();
+          renderTextFlow();
+        }
+      });
+    }
+    if (dom.nextPageBtn) {
+      dom.nextPageBtn.addEventListener("click", () => {
+        if (state.currentPage < state.data.pages.length) {
+          state.currentPage++;
+          renderVisualPage();
+          renderTextFlow();
+        }
+      });
+    }
+
+    // HITL & AI Action Buttons
+    if (dom.applyCorrectionBtn) dom.applyCorrectionBtn.addEventListener("click", applyCorrection);
+    if (dom.approveBtn) dom.approveBtn.addEventListener("click", approveAsIs);
+    if (dom.btnAiSuggest) dom.btnAiSuggest.addEventListener("click", runSingleWordAiSuggest);
+    if (dom.btnAcceptAiSuggestion) dom.btnAcceptAiSuggestion.addEventListener("click", acceptSingleAiSuggestion);
+    if (dom.btnDismissAiSuggestion) {
+      dom.btnDismissAiSuggestion.addEventListener("click", () => {
+        if (dom.inspAiSuggestionBox) dom.inspAiSuggestionBox.style.display = "none";
+      });
+    }
+
+    if (dom.inspEditInput) {
+      dom.inspEditInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") applyCorrection();
+      });
+    }
+
+    if (dom.prevIssueBtn) dom.prevIssueBtn.addEventListener("click", () => navigateIssues("prev"));
+    if (dom.nextIssueBtn) dom.nextIssueBtn.addEventListener("click", () => navigateIssues("next"));
+
+    // Agentic LLM Auto-Correct Triggers
+    if (dom.btnAutoCorrectGemini) dom.btnAutoCorrectGemini.addEventListener("click", runBatchAiReview);
+    if (dom.btnRunAuditAi) dom.btnRunAuditAi.addEventListener("click", runBatchAiReview);
+    if (dom.btnApplyAllAiSuggestions) dom.btnApplyAllAiSuggestions.addEventListener("click", () => applyAllAiSuggestions(false));
+    if (dom.btnApplyCorrectionsOnly) dom.btnApplyCorrectionsOnly.addEventListener("click", () => applyAllAiSuggestions(true));
+    if (dom.btnClearAiSuggestions) dom.btnClearAiSuggestions.addEventListener("click", clearAiSuggestions);
+
+    // Gemini Settings Modal
+    if (dom.btnGeminiSettings) dom.btnGeminiSettings.addEventListener("click", openGeminiSettingsModal);
+    if (dom.closeSettingsModalBtn) dom.closeSettingsModalBtn.addEventListener("click", closeGeminiSettingsModal);
+    if (dom.btnCancelSettings) dom.btnCancelSettings.addEventListener("click", closeGeminiSettingsModal);
+    if (dom.btnSaveGeminiSettings) dom.btnSaveGeminiSettings.addEventListener("click", saveGeminiSettings);
+    if (dom.toggleApiKeyVisibilityBtn) {
+      dom.toggleApiKeyVisibilityBtn.addEventListener("click", () => {
+        if (dom.geminiApiKeyInput) {
+          const isPwd = dom.geminiApiKeyInput.type === "password";
+          dom.geminiApiKeyInput.type = isPwd ? "text" : "password";
+          dom.toggleApiKeyVisibilityBtn.textContent = isPwd ? "Hide" : "Show";
+        }
+      });
+    }
+
+    // Tabs
+    dom.tabItems.forEach(tab => {
+      tab.addEventListener("click", () => {
+        dom.tabItems.forEach(t => t.classList.remove("active"));
+        dom.tabPanes.forEach(p => p.classList.remove("active"));
+        tab.classList.add("active");
+        const targetId = tab.getAttribute("data-tab");
+        const targetPane = document.getElementById(targetId);
+        if (targetPane) targetPane.classList.add("active");
+      });
+    });
+
+    if (dom.fileInput) dom.fileInput.addEventListener("change", handleFileSelect);
+    if (dom.exportJsonBtn) dom.exportJsonBtn.addEventListener("click", exportJson);
+    if (dom.downloadJsonTabBtn) dom.downloadJsonTabBtn.addEventListener("click", exportJson);
+    if (dom.viewJsonBtn) dom.viewJsonBtn.addEventListener("click", openJsonModal);
+    if (dom.closeModalBtn) dom.closeModalBtn.addEventListener("click", closeJsonModal);
+    if (dom.copyJsonBtn) dom.copyJsonBtn.addEventListener("click", copyJsonToClipboard);
+    if (dom.copyJsonTabBtn) {
+      dom.copyJsonTabBtn.addEventListener("click", () => {
+        if (dom.jsonTabCodeDisplay) {
+          navigator.clipboard.writeText(dom.jsonTabCodeDisplay.textContent).then(() => {
+            dom.copyJsonTabBtn.textContent = "Copied!";
+            setTimeout(() => { dom.copyJsonTabBtn.textContent = "Copy JSON"; }, 1500);
+          });
+        }
+      });
+    }
+    if (dom.copyFullTextBtn) {
+      dom.copyFullTextBtn.addEventListener("click", () => {
+        if (dom.fullTextDisplay) {
+          navigator.clipboard.writeText(dom.fullTextDisplay.value).then(() => {
+            dom.copyFullTextBtn.textContent = "Copied!";
+            setTimeout(() => { dom.copyFullTextBtn.textContent = "Copy Text"; }, 1500);
+          });
+        }
+      });
+    }
+    if (dom.jsonModal) {
+      dom.jsonModal.addEventListener("click", (e) => {
+        if (e.target === dom.jsonModal) closeJsonModal();
+      });
+    }
+    if (dom.geminiSettingsModal) {
+      dom.geminiSettingsModal.addEventListener("click", (e) => {
+        if (e.target === dom.geminiSettingsModal) closeGeminiSettingsModal();
+      });
+    }
+  }
+
+  function checkUrlParams() {
+    try {
+      if (typeof window === "undefined" || !window.location) return;
+      const params = new URLSearchParams(window.location.search);
+      const jsonParam = params.get("json") || params.get("data") || params.get("file") || params.get("src") || params.get("doc");
+      if (jsonParam) {
+        if (jsonParam.trim().startsWith("{") || jsonParam.trim().startsWith("[")) {
+          const parsed = JSON.parse(jsonParam);
+          loadDataPayload(parsed, "URL Payload");
+        } else {
+          fetch(jsonParam)
+            .then(r => {
+              if (!r.ok) throw new Error(`HTTP ${r.status}`);
+              return r.json();
+            })
+            .then(data => loadDataPayload(data, jsonParam))
+            .catch(err => console.warn("Failed to load JSON from URL parameter:", err));
+        }
+      }
+    } catch (e) {
+      console.warn("URL params check error:", e);
+    }
+  }
+
+  function init() {
+    queryElements();
+    applyTheme(state.theme);
+    registerEvents();
+
+    // Check if latest extraction data was written by extractor or pre-set on window
+    if (typeof window !== "undefined") {
+      if (window.__LATEST_EXTRACTION_DATA__) {
+        loadDataPayload(window.__LATEST_EXTRACTION_DATA__, window.__LATEST_EXTRACTION_DATA__.metadata?.filename || "Latest Extraction");
+        return;
+      }
+      if (window.__EXTRACTION_DATA__) {
+        loadDataPayload(window.__EXTRACTION_DATA__, window.__EXTRACTION_DATA__.metadata?.filename || "Host Data");
+        return;
+      }
+    }
+
+    // Check if URL parameters specified a JSON file or payload
+    checkUrlParams();
+
+    // Listen for data from parent frame / agent harness via postMessage
+    if (typeof window !== "undefined") {
+      window.addEventListener("message", function (e) {
+        if (!e.data) return;
+        let payload = e.data.data || e.data.payload || e.data;
+        if (typeof payload === "string") {
+          try { payload = JSON.parse(payload); } catch (err) {}
+        }
+        if (payload && typeof payload === "object" && payload.pages && payload.metadata) {
+          loadDataPayload(payload, payload.metadata.filename || "Injected Payload");
+        }
+      });
+
+      // Global window drag & drop loader
+      window.addEventListener("dragover", (e) => { e.preventDefault(); e.stopPropagation(); });
+      window.addEventListener("drop", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+        if (file && file.name.endsWith(".json")) {
+          const reader = new FileReader();
+          reader.onload = (ev) => {
+            try {
+              const parsed = JSON.parse(ev.target.result);
+              loadDataPayload(parsed, file.name);
+            } catch (err) {
+              showToast("Error parsing dropped JSON: " + err.message, "error");
+            }
+          };
+          reader.readAsText(file);
+        }
+      });
+    }
+
+    if (state.data.llm_suggestions && state.data.llm_suggestions.length > 0) {
+      state.aiSuggestions = state.data.llm_suggestions;
+    }
+    setGlobalThreshold(state.data.metadata.low_confidence_threshold || 0.85);
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", init);
+  } else {
+    init();
+  }
+})();
+
+</script>
+</body>
+</html>

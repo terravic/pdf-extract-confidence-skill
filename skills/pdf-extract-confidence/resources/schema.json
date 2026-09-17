@@ -87,7 +87,12 @@
         },
         "llm_model": {
           "type": "string",
-          "description": "Identifier of the LLM model used for agentic word correction (e.g. gemini-3.7-flash)."
+          "description": "Identifier of the LLM model used for agentic word correction (e.g. gemini-3.8-flash)."
+        },
+        "thinking_budget": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Thinking budget token allocation for the reasoning model."
         },
         "last_modified_utc": {
           "type": "string",
@@ -296,7 +301,12 @@
           "suggested_word": { "type": "string" },
           "action": { "type": "string", "enum": ["correct", "approve", "uncertain"] },
           "reason": { "type": "string" },
-          "confidence": { "type": "number" }
+          "confidence": { "type": "number" },
+          "verdict": { "type": "string" },
+          "form_artifacts_detected": {
+            "type": "array",
+            "items": { "type": "string" }
+          }
         },
         "additionalProperties": false
       }

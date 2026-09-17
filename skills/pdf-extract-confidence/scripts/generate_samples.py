@@ -260,6 +260,57 @@ def create_mixed_report(output_path: Path) -> Path:
         if stamp_path.exists():
             stamp_path.unlink()
 
+def create_handwritten_form(output_path: Path) -> Path:
+    """Generate a realistic scanned intake form with comb boxes, tick marks, and baseline rules."""
+    img = Image.new("RGB", (600, 800), (252, 252, 250))
+    draw = ImageDraw.Draw(img)
+
+    # Outer form bounding box
+    draw.rectangle([(40, 40), (560, 760)], outline=(40, 40, 40), width=2)
+    # Form title
+    draw.text((60, 60), "PATIENT INTAKE FORM (SYNTHETIC)", fill=(20, 20, 20))
+    draw.text((60, 85), "Document ID: MED-2026-FORM-08 | Classification: Synthetic", fill=(80, 80, 80))
+
+    # Comb box for Name
+    draw.text((60, 125), "PATIENT LAST NAME:", fill=(50, 50, 50))
+    box_top, box_bot = 145, 195
+    draw.rectangle([(60, box_top), (460, box_bot)], outline=(40, 40, 40), width=2)
+    # Vertical comb ticks every 50px
+    for x in range(110, 460, 50):
+        draw.line([(x, box_top), (x, box_top + 14)], fill=(40, 40, 40), width=2)
+        draw.line([(x, box_bot - 14), (x, box_bot)], fill=(40, 40, 40), width=2)
+
+    # Simulated handwriting inside comb cells (Smith)
+    name_letters = ["S", "M", "I", "T", "H"]
+    for idx, char in enumerate(name_letters):
+        draw.text((75 + idx * 50, 155), char, fill=(15, 25, 75))
+
+    # Comb box for ID Number
+    draw.text((60, 220), "ACCOUNT / RECORD ID:", fill=(50, 50, 50))
+    id_top, id_bot = 240, 290
+    draw.rectangle([(60, id_top), (460, id_bot)], outline=(40, 40, 40), width=2)
+    for x in range(110, 460, 50):
+        draw.line([(x, id_top), (x, id_top + 14)], fill=(40, 40, 40), width=2)
+        draw.line([(x, id_bot - 14), (x, id_bot)], fill=(40, 40, 40), width=2)
+
+    id_digits = ["1", "0", "4", "2", "6"]
+    for idx, char in enumerate(id_digits):
+        draw.text((78 + idx * 50, 250), char, fill=(15, 25, 75))
+
+    # Baseline ruled lines for reported symptoms
+    draw.text((60, 320), "REPORTED SYMPTOMS (WRITE ON LINE):", fill=(50, 50, 50))
+    draw.line([(60, 370), (540, 370)], fill=(100, 100, 100), width=1)
+    draw.text((65, 350), "Persistent fever and seasonal allergy symptoms", fill=(15, 25, 75))
+
+    draw.line([(60, 420), (540, 420)], fill=(100, 100, 100), width=1)
+    draw.text((65, 400), "Referred to clinic by Dr. Liebengood", fill=(15, 25, 75))
+
+    # Status / Category box
+    draw.text((60, 460), "TRIAGE STATUS:", fill=(50, 50, 50))
+    draw.rectangle([(60, 480), (320, 520)], outline=(40, 40, 40), width=2)
+    draw.text((75, 492), "CATEGORY: URGENT", fill=(160, 30, 30))
+
+    img.save(str(output_path), "PDF", resolution=150.0)
     return output_path
 
 
@@ -280,6 +331,10 @@ def main() -> int:
     mixed_path = output_dir / "sample_mixed_report.pdf"
     create_mixed_report(mixed_path)
     print(f"Created: {mixed_path.name}")
+
+    form_path = output_dir / "sample_handwritten_form.pdf"
+    create_handwritten_form(form_path)
+    print(f"Created: {form_path.name}")
 
     print("All synthetic sample PDFs generated successfully.")
     return 0

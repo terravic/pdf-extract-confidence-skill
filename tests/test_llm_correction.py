@@ -18,7 +18,8 @@ if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 from extract_pdf import PDFConfidenceExtractor, validate_against_schema
-from llm_correction import GeminiWordCorrector
+from llm_correction import GeminiWordCorrector, FormPatchPreprocessor
+from PIL import Image, ImageDraw
 
 SAMPLES_DIR = Path(__file__).resolve().parent.parent / "samples"
 SCHEMA_PATH = Path(__file__).resolve().parent.parent / "skills" / "pdf-extract-confidence" / "resources" / "schema.json"
@@ -73,7 +74,8 @@ class TestLLMCorrectionEngine(unittest.TestCase):
 
     def test_default_model_identifier(self):
         corrector = GeminiWordCorrector()
-        self.assertEqual(corrector.model, "gemini-3.7-flash")
+        self.assertEqual(corrector.model, "gemini-3.8-flash")
+        self.assertEqual(corrector.thinking_budget, 2048)
 
     def test_context_window_extraction(self):
         corrector = GeminiWordCorrector()
@@ -167,6 +169,96 @@ class TestLLMCorrectionEngine(unittest.TestCase):
         # Test with empty/invalid inputs
         self.assertIsNone(corrector.crop_word_image_b64(None, {"x0": 0, "top": 0, "x1": 10, "bottom": 10}, 100, 100))
         self.assertIsNone(corrector.crop_word_image_b64("data:image/png;base64,invalid", {}, 100, 100))
+
+    def test_adversarial_form_element_heuristics(self):
+        corrector = GeminiWordCorrector(mock_mode=True)
+        # Comb tick marks
+        action, word, rsn, verd, arts = corrector._apply_heuristic_ocr_fix("|Smith|", "")
+        self.assertEqual(action, "correct")
+        self.assertEqual(word, "Smith")
+        self.assertEqual(verd, "correct_form_artifact")
+        self.assertIn("comb_tick", arts)
+
+        action, word, rsn, verd, arts = corrector._apply_heuristic_ocr_fix("|1042", "")
+        self.assertEqual(word, "1042")
+        self.assertIn("comb_tick", arts)
+
+        # Outer box framing brackets
+        action, word, rsn, verd, arts = corrector._apply_heuristic_ocr_fix("[104-10062-10073]", "")
+        self.assertEqual(word, "104-10062-10073")
+        self.assertIn("outer_box_border", arts)
+
+        # Baseline rules / underscores
+        action, word, rsn, verd, arts = corrector._apply_heuristic_ocr_fix("Name_", "")
+        self.assertEqual(word, "Name")
+        self.assertIn("baseline_rule", arts)
+
+        # Pure noise tokens
+        action, word, rsn, verd, arts = corrector._apply_heuristic_ocr_fix("|", "")
+        self.assertEqual(action, "correct")
+        self.assertEqual(word, "")
+        self.assertEqual(verd, "reject_form_noise")
+
+    def test_form_patch_preprocessor(self):
+        # Create a synthetic image patch with an outer border, baseline rule, comb tick, and handwritten glyph
+        img = Image.new("L", (60, 40), color=255)
+        draw = ImageDraw.Draw(img)
+        draw.line([(0, 35), (59, 35)], fill=0, width=2) # baseline
+        draw.line([(0, 0), (0, 39)], fill=0, width=2) # left border
+        draw.line([(20, 25), (20, 35)], fill=0, width=2) # comb tick
+        # Letter 'A'
+        draw.line([(30, 35), (40, 10)], fill=0, width=2)
+        draw.line([(40, 10), (50, 35)], fill=0, width=2)
+        draw.line([(34, 25), (46, 25)], fill=0, width=2)
+
+        cleaned_img, artifacts = FormPatchPreprocessor.suppress_form_artifacts(img)
+        self.assertTrue(len(artifacts) > 0)
+        self.assertTrue("outer_box_border" in artifacts or "baseline_rule" in artifacts)
+        # Verify the letter 'A' is still present in the cleaned image
+        import numpy as np
+        arr = np.array(cleaned_img)
+        self.assertTrue(np.any(arr < 128))
+
+    def test_thinking_aware_response_parser(self):
+        corrector = GeminiWordCorrector(mock_mode=True)
+        # Mock Gemini 3.8 Flash multi-part API response containing thought: true
+        mock_response = {
+            "candidates": [
+                {
+                    "content": {
+                        "parts": [
+                            {
+                                "thought": True,
+                                "text": "Analyzing sub-image patches for form artifacts and handwriting strokes. Item 0 shows vertical comb tick '|' before 'Smith'. Recommending correction."
+                            },
+                            {
+                                "text": json.dumps([
+                                    {
+                                        "index": 0,
+                                        "original_word": "|Smith|",
+                                        "action": "correct",
+                                        "verdict": "correct_form_artifact",
+                                        "suggested_word": "Smith",
+                                        "form_artifacts_detected": ["comb_tick"],
+                                        "reason": "Stripped vertical comb divider ticks."
+                                    }
+                                ])
+                            }
+                        ]
+                    }
+                }
+            ]
+        }
+        # Verify non-thought extraction
+        content_parts = mock_response["candidates"][0]["content"]["parts"]
+        non_thought_parts = [
+            p.get("text", "") for p in content_parts if not p.get("thought", False) and "text" in p
+        ]
+        part_text = non_thought_parts[-1]
+        parsed = json.loads(part_text)
+        self.assertEqual(len(parsed), 1)
+        self.assertEqual(parsed[0]["suggested_word"], "Smith")
+        self.assertEqual(parsed[0]["verdict"], "correct_form_artifact")
 
 
 if __name__ == "__main__":

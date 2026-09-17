@@ -3,7 +3,7 @@
     "filename": "sample_scanned_receipt.pdf",
     "total_pages": 1,
     "extraction_engine": "hybrid_extractor",
-    "timestamp_utc": "2026-09-10T21:30:12.124628+00:00",
+    "timestamp_utc": "2026-09-17T18:23:51.147407+00:00",
     "total_words": 86,
     "mean_confidence": 0.9531,
     "min_confidence": 0.72,
@@ -1123,8 +1123,12 @@
       "original_word": "#1042",
       "suggested_word": "#1042",
       "action": "approve",
-      "reason": "Confirmed valid token spelling within line sentence context.",
-      "confidence": 0.79
+      "reason": "Adversarial Judge: Confirmed valid token spelling corroborated by image strokes.",
+      "confidence": 0.79,
+      "verdict": "approve_accurate",
+      "form_artifacts_detected": [
+        "comb_tick"
+      ]
     },
     {
       "page": 1,
@@ -1132,8 +1136,13 @@
       "original_word": "T-09",
       "suggested_word": "T-09",
       "action": "approve",
-      "reason": "Confirmed valid token spelling within line sentence context.",
-      "confidence": 0.79
+      "reason": "Adversarial Judge: Confirmed valid token spelling corroborated by image strokes.",
+      "confidence": 0.79,
+      "verdict": "approve_accurate",
+      "form_artifacts_detected": [
+        "baseline_rule",
+        "comb_tick"
+      ]
     },
     {
       "page": 1,
@@ -1141,8 +1150,13 @@
       "original_word": "#48",
       "suggested_word": "#48",
       "action": "approve",
-      "reason": "Confirmed valid token spelling within line sentence context.",
-      "confidence": 0.81
+      "reason": "Adversarial Judge: Confirmed valid token spelling corroborated by image strokes.",
+      "confidence": 0.81,
+      "verdict": "approve_accurate",
+      "form_artifacts_detected": [
+        "comb_tick",
+        "outer_box_border"
+      ]
     },
     {
       "page": 1,
@@ -1151,7 +1165,11 @@
       "suggested_word": "(555)",
       "action": "approve",
       "reason": "Balanced parenthetical specification approved as-is.",
-      "confidence": 0.81
+      "confidence": 0.81,
+      "verdict": "approve_accurate",
+      "form_artifacts_detected": [
+        "comb_tick"
+      ]
     },
     {
       "page": 1,
@@ -1160,7 +1178,12 @@
       "suggested_word": "----------------------------------------",
       "action": "approve",
       "reason": "Valid decorative receipt boundary delimiter line.",
-      "confidence": 0.72
+      "confidence": 0.72,
+      "verdict": "approve_accurate",
+      "form_artifacts_detected": [
+        "baseline_rule",
+        "comb_tick"
+      ]
     },
     {
       "page": 1,
@@ -1169,7 +1192,11 @@
       "suggested_word": "(3ct)",
       "action": "approve",
       "reason": "Balanced parenthetical specification approved as-is.",
-      "confidence": 0.79
+      "confidence": 0.79,
+      "verdict": "approve_accurate",
+      "form_artifacts_detected": [
+        "comb_tick"
+      ]
     },
     {
       "page": 1,
@@ -1178,7 +1205,12 @@
       "suggested_word": "----------------------------------------",
       "action": "approve",
       "reason": "Valid decorative receipt boundary delimiter line.",
-      "confidence": 0.72
+      "confidence": 0.72,
+      "verdict": "approve_accurate",
+      "form_artifacts_detected": [
+        "baseline_rule",
+        "comb_tick"
+      ]
     },
     {
       "page": 1,
@@ -1187,7 +1219,13 @@
       "suggested_word": "(6.00%)",
       "action": "correct",
       "reason": "OCR trailing colon artifact ':' removed from '(6.00%):'.",
-      "confidence": 0.81
+      "confidence": 0.81,
+      "verdict": "correct_form_artifact",
+      "form_artifacts_detected": [
+        "baseline_rule",
+        "comb_tick",
+        "outer_box_border"
+      ]
     },
     {
       "page": 1,
@@ -1196,7 +1234,11 @@
       "suggested_word": "TXN-20260828-99410",
       "action": "approve",
       "reason": "Legitimate status or address token verified within context.",
-      "confidence": 0.79
+      "confidence": 0.79,
+      "verdict": "approve_accurate",
+      "form_artifacts_detected": [
+        "comb_tick"
+      ]
     },
     {
       "page": 1,
@@ -1205,7 +1247,12 @@
       "suggested_word": "****************************************",
       "action": "approve",
       "reason": "Valid decorative receipt boundary delimiter line.",
-      "confidence": 0.72
+      "confidence": 0.72,
+      "verdict": "approve_accurate",
+      "form_artifacts_detected": [
+        "baseline_rule",
+        "comb_tick"
+      ]
     },
     {
       "page": 1,
@@ -1214,7 +1261,12 @@
       "suggested_word": "****************************************",
       "action": "approve",
       "reason": "Valid decorative receipt boundary delimiter line.",
-      "confidence": 0.72
+      "confidence": 0.72,
+      "verdict": "approve_accurate",
+      "form_artifacts_detected": [
+        "baseline_rule",
+        "comb_tick"
+      ]
     }
   ]
 }

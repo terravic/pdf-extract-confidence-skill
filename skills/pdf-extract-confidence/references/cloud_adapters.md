@@ -1,6 +1,6 @@
 # Cloud Engine Adapters Guide
  
-This guide describes how to connect cloud document intelligence services and external OCR engines to the PDF Confidence Extractor for enterprise scale workloads.
+This guide describes how to connect cloud document intelligence services and external OCR engines to the PDF Confidence Extractor for large-scale document processing workloads.
 
 ## 1. Cloud Document OCR Adapters
 

@@ -77,7 +77,9 @@ Account within 30 days of the invoice date.", "words": [{"word": "APEX", "confid
     aiCorrectionCount: 0,
     theme: getStored("pdf_extractor_theme", "light"),
     geminiApiKey: getStored("pdf_gemini_api_key", ""),
-    geminiModel: getStored("pdf_gemini_model", "gemini-3.7-flash"),
+    geminiModel: getStored("pdf_gemini_model", "gemini-3.8-flash"),
+    geminiThinkingBudget: parseInt(getStored("pdf_gemini_thinking_budget", "2048"), 10),
+    geminiPreprocess: getStored("pdf_gemini_preprocess", "true") === "true",
     aiWorkflowMode: getStored("pdf_gemini_mode", "staged"), // "staged" (Option A) vs "direct" (Option B)
     aiSuggestions: [],
     historyStack: [],
@@ -149,6 +151,10 @@ Account within 30 days of the invoice date.", "words": [{"word": "APEX", "confid
       inspPage: document.getElementById("inspPage"),
       inspBbox: document.getElementById("inspBbox"),
       inspEditInput: document.getElementById("inspEditInput"),
+      inspPatchContainer: document.getElementById("inspPatchContainer"),
+      inspRawPatchImg: document.getElementById("inspRawPatchImg"),
+      inspEnhancedPatchImg: document.getElementById("inspEnhancedPatchImg"),
+      inspDetectedArtifactsBadge: document.getElementById("inspDetectedArtifactsBadge"),
       applyCorrectionBtn: document.getElementById("applyCorrectionBtn"),
       approveBtn: document.getElementById("approveBtn"),
       btnAiSuggest: document.getElementById("btnAiSuggest"),
@@ -177,6 +183,8 @@ Account within 30 days of the invoice date.", "words": [{"word": "APEX", "confid
       geminiApiKeyInput: document.getElementById("geminiApiKeyInput"),
       toggleApiKeyVisibilityBtn: document.getElementById("toggleApiKeyVisibilityBtn"),
       geminiModelSelect: document.getElementById("geminiModelSelect"),
+      geminiThinkingBudgetInput: document.getElementById("geminiThinkingBudgetInput"),
+      geminiPreprocessCheckbox: document.getElementById("geminiPreprocessCheckbox"),
       radioModeStaged: document.getElementById("radioModeStaged"),
       radioModeDirect: document.getElementById("radioModeDirect"),
       closeSettingsModalBtn: document.getElementById("closeSettingsModalBtn"),
@@ -728,6 +736,29 @@ Account within 30 days of the invoice date.", "words": [{"word": "APEX", "confid
       dom.inspEditInput.value = item.word;
     }
 
+    // Render dual-view sub-image patch if page image exists
+    if (dom.inspPatchContainer && page.image_data && item.bbox) {
+      const rawCrop = cropWordImage(pageNum, item.bbox, 6);
+      if (rawCrop) {
+        dom.inspPatchContainer.style.display = "block";
+        dom.inspRawPatchImg.src = "data:image/jpeg;base64," + rawCrop;
+        dom.inspEnhancedPatchImg.src = "data:image/jpeg;base64," + rawCrop;
+        if (dom.inspDetectedArtifactsBadge) {
+          const sug = (state.aiSuggestions || []).find(s => s.page === pageNum && s.word_index === wordIndex);
+          if (sug && sug.form_artifacts_detected && sug.form_artifacts_detected.length) {
+            dom.inspDetectedArtifactsBadge.textContent = "Form Artifacts: " + sug.form_artifacts_detected.join(", ");
+            dom.inspDetectedArtifactsBadge.style.display = "block";
+          } else {
+            dom.inspDetectedArtifactsBadge.style.display = "none";
+          }
+        }
+      } else {
+        dom.inspPatchContainer.style.display = "none";
+      }
+    } else if (dom.inspPatchContainer) {
+      dom.inspPatchContainer.style.display = "none";
+    }
+
     // Hide any previous inspector AI suggestion box
     if (dom.inspAiSuggestionBox) dom.inspAiSuggestionBox.style.display = "none";
 
@@ -817,6 +848,11 @@ Account within 30 days of the invoice date.", "words": [{"word": "APEX", "confid
         temperature: 0.1
       }
     };
+    if (state.geminiThinkingBudget && state.geminiThinkingBudget > 0) {
+      payload.generationConfig.thinkingConfig = {
+        thinkingBudget: state.geminiThinkingBudget
+      };
+    }
 
     const resp = await fetch(url, {
       method: "POST",
@@ -830,7 +866,12 @@ Account within 30 days of the invoice date.", "words": [{"word": "APEX", "confid
     }
 
     const json = await resp.json();
-    const rawText = json.candidates?.[0]?.content?.parts?.[0]?.text || "[]";
+    const contentParts = json.candidates?.[0]?.content?.parts || [];
+    const nonThoughtParts = contentParts.filter(p => !p.thought && p.text);
+    const rawText = nonThoughtParts.length
+      ? nonThoughtParts[nonThoughtParts.length - 1].text
+      : (contentParts[contentParts.length - 1]?.text || "[]");
+
     let cleanText = rawText.trim();
     if (cleanText.startsWith("```")) {
       cleanText = cleanText.replace(/^```(?:json)?\s*/, "").replace(/\s*```$/, "");
@@ -882,6 +923,53 @@ Account within 30 days of the invoice date.", "words": [{"word": "APEX", "confid
   // Rule-based OCR correction heuristic for offline mode or fallback
   function applyHeuristicOcrFix(word, context) {
     const ctx = context || "";
+
+    // Comb box vertical divider ticks (e.g. '|Smith|', '|Smith', 'Smith|', '|1042')
+    const combStripped = word.replace(/^[\|\!]+/, "").replace(/[\|\!]+$/, "");
+    if ((word.startsWith("|") || word.endsWith("|") || word.startsWith("!") || word.endsWith("!")) && combStripped.length > 0) {
+      return {
+        action: "correct",
+        suggested_word: combStripped,
+        verdict: "correct_form_artifact",
+        form_artifacts_detected: ["comb_tick"],
+        reason: `Adversarial Judge: Stripped form comb box divider tick artifact '|' from '${word}'.`
+      };
+    }
+
+    // Outer box framing brackets (e.g. '[104-10062-10073]', '[Smith]')
+    if (word.startsWith("[") && word.endsWith("]") && word.length > 2 && !word.includes("(") && !word.includes(")")) {
+      const cleanWord = word.slice(1, -1);
+      return {
+        action: "correct",
+        suggested_word: cleanWord,
+        verdict: "correct_form_artifact",
+        form_artifacts_detected: ["outer_box_border"],
+        reason: `Adversarial Judge: Outer form box framing bracket removed from '${cleanWord}'.`
+      };
+    }
+
+    // Horizontal baseline rules attached as leading/trailing underscores (e.g. 'Name_', '_Total')
+    if ((word.startsWith("_") || word.endsWith("_")) && word.replace(/^_+|_+$/g, "").length > 0) {
+      const cleanWord = word.replace(/^_+|_+$/g, "");
+      return {
+        action: "correct",
+        suggested_word: cleanWord,
+        verdict: "correct_form_artifact",
+        form_artifacts_detected: ["baseline_rule"],
+        reason: `Adversarial Judge: Underline form baseline rule stripped from '${word}'.`
+      };
+    }
+
+    // Pure noise and isolated comb ticks or border fragments
+    if ([";", ",", ".", ":", "|", "©", "°", "__", "oo", "ae", "ee", "Oe", "~-", "-", "]", "[", "•", "—", "_", "~~~"].includes(word)) {
+      return {
+        action: "correct",
+        suggested_word: "",
+        verdict: "reject_form_noise",
+        form_artifacts_detected: ["reject_form_noise"],
+        reason: `Adversarial Judge: Isolated form border or scan speck artifact '${word}' purged.`
+      };
+    }
 
     // 1. Exact/Substring dictionary rules for common OCR misrecognitions
     const exactCorrections = {
@@ -1462,6 +1550,8 @@ Return a single JSON object:
   function openGeminiSettingsModal() {
     if (dom.geminiApiKeyInput) dom.geminiApiKeyInput.value = state.geminiApiKey;
     if (dom.geminiModelSelect) dom.geminiModelSelect.value = state.geminiModel;
+    if (dom.geminiThinkingBudgetInput) dom.geminiThinkingBudgetInput.value = state.geminiThinkingBudget || 2048;
+    if (dom.geminiPreprocessCheckbox) dom.geminiPreprocessCheckbox.checked = state.geminiPreprocess !== false;
     if (dom.radioModeStaged && dom.radioModeDirect) {
       dom.radioModeStaged.checked = state.aiWorkflowMode === "staged";
       dom.radioModeDirect.checked = state.aiWorkflowMode === "direct";
@@ -1481,6 +1571,14 @@ Return a single JSON object:
     if (dom.geminiModelSelect) {
       state.geminiModel = dom.geminiModelSelect.value;
       setStored("pdf_gemini_model", state.geminiModel);
+    }
+    if (dom.geminiThinkingBudgetInput) {
+      state.geminiThinkingBudget = parseInt(dom.geminiThinkingBudgetInput.value, 10) || 0;
+      setStored("pdf_gemini_thinking_budget", state.geminiThinkingBudget.toString());
+    }
+    if (dom.geminiPreprocessCheckbox) {
+      state.geminiPreprocess = dom.geminiPreprocessCheckbox.checked;
+      setStored("pdf_gemini_preprocess", state.geminiPreprocess ? "true" : "false");
     }
     if (dom.radioModeDirect) {
       state.aiWorkflowMode = dom.radioModeDirect.checked ? "direct" : "staged";

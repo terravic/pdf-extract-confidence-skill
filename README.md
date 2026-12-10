@@ -289,6 +289,7 @@ Option | Type | Default | Description
 `--dpi` | Integer | `200` | Rendering resolution (DPI) for rasterizing pages before OCR.
 `--validate` | Flag | `False` | Validates generated JSON against `resources/schema.json`.
 `--compact` | Flag | `False` | Produces unformatted compact JSON instead of indented output.
+`--sync-ui` | Flag | `False` | Opt-in: writes `ui/latest_extraction.json` and `ui/latest_data.js` inside the skill UI workspace.
 
 ---
 
@@ -303,8 +304,8 @@ from skills.pdf_extract_confidence.scripts.extract_pdf import (
     generate_html_dashboard,
 )
 from skills.pdf_extract_confidence.scripts.llm_correction import (
+    FormPatchPreprocessor,
     GeminiWordCorrector,
-    run_llm_correction_pipeline,
 )
 
 # Initialize extractor with default threshold

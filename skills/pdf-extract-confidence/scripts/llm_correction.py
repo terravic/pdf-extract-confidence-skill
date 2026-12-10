@@ -31,6 +31,68 @@ from PIL import Image
 
 logger = logging.getLogger("pdf_llm_corrector")
 
+_VALID_ACTIONS = frozenset({"correct", "approve", "uncertain"})
+
+
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Block HTTP redirects so API credentials in headers are never forwarded to another host."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise urllib.error.HTTPError(req.full_url, code, f"Blocked redirect ({msg})", headers, fp)
+
+
+def _extract_json_array(raw_text: str) -> List[Dict[str, Any]]:
+    """Parse a JSON array of objects from model output without greedy regex over-matching."""
+    clean_text = raw_text.strip()
+    if clean_text.startswith("```"):
+        clean_text = re.sub(r"^```(?:json)?\s*", "", clean_text)
+        clean_text = re.sub(r"\s*```$", "", clean_text).strip()
+
+    try:
+        parsed = json.loads(clean_text)
+        if isinstance(parsed, list) and all(isinstance(x, dict) for x in parsed):
+            return parsed
+    except json.JSONDecodeError:
+        pass
+
+    decoder = json.JSONDecoder()
+    last_valid: Optional[List[Dict[str, Any]]] = None
+    idx = 0
+    while True:
+        pos = clean_text.find("[", idx)
+        if pos == -1:
+            break
+        try:
+            obj, end = decoder.raw_decode(clean_text, pos)
+            if isinstance(obj, list) and all(isinstance(x, dict) for x in obj):
+                last_valid = obj
+            idx = end
+        except json.JSONDecodeError:
+            idx = pos + 1
+
+    if last_valid is not None:
+        return last_valid
+    raise ValueError("Gemini response did not contain a valid JSON array of suggestion objects")
+
+
+def _write_stdout_utf8(text: str) -> None:
+    """Write UTF-8 text to stdout safely across platforms (including Windows cp1252)."""
+    if hasattr(sys.stdout, "reconfigure"):
+        try:
+            sys.stdout.reconfigure(encoding="utf-8")
+        except Exception:
+            pass
+    try:
+        sys.stdout.write(text + "\n")
+        sys.stdout.flush()
+    except UnicodeEncodeError:
+        if hasattr(sys.stdout, "buffer"):
+            sys.stdout.buffer.write((text + "\n").encode("utf-8", errors="replace"))
+            sys.stdout.buffer.flush()
+        else:
+            sys.stdout.write(text.encode("ascii", errors="backslashreplace").decode("ascii") + "\n")
+            sys.stdout.flush()
+
 
 class FormPatchPreprocessor:
     """
@@ -189,14 +251,17 @@ class FormPatchPreprocessor:
                 return None, None, []
 
             raw_crop = pil_img.crop((x0, top, x1, bottom))
+            raw_crop_rgb = raw_crop.convert("RGB") if raw_crop.mode != "RGB" else raw_crop
             buf_raw = io.BytesIO()
-            raw_crop.save(buf_raw, format="JPEG", quality=90)
+            raw_crop_rgb.save(buf_raw, format="JPEG", quality=90)
             raw_crop_b64 = base64.b64encode(buf_raw.getvalue()).decode("ascii")
 
             if not enable_preprocessing:
                 return raw_crop_b64, raw_crop_b64, []
 
-            enhanced_crop, artifacts = cls.suppress_form_artifacts(raw_crop)
+            enhanced_crop, artifacts = cls.suppress_form_artifacts(raw_crop_rgb)
+            if enhanced_crop.mode not in ("RGB", "L"):
+                enhanced_crop = enhanced_crop.convert("RGB")
             buf_enh = io.BytesIO()
             enhanced_crop.save(buf_enh, format="JPEG", quality=90)
             enhanced_crop_b64 = base64.b64encode(buf_enh.getvalue()).decode("ascii")
@@ -226,8 +291,38 @@ class GeminiWordCorrector:
         preprocess_patches: bool = True,
         adversarial_judge: bool = True,
     ):
-        self.api_key = api_key or os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
-        self.model = model or os.environ.get("GEMINI_MODEL") or self.DEFAULT_MODEL
+        if api_key is not None:
+            if not isinstance(api_key, str) or not api_key.strip():
+                raise ValueError("api_key must not be empty")
+            self.api_key: Optional[str] = api_key.strip()
+        elif "GEMINI_API_KEY" in os.environ:
+            env_key = os.environ["GEMINI_API_KEY"].strip()
+            if not env_key:
+                raise ValueError("GEMINI_API_KEY environment variable is set but empty")
+            self.api_key = env_key
+        elif "GOOGLE_API_KEY" in os.environ:
+            env_key = os.environ["GOOGLE_API_KEY"].strip()
+            if not env_key:
+                raise ValueError("GOOGLE_API_KEY environment variable is set but empty")
+            self.api_key = env_key
+        else:
+            self.api_key = None
+
+        if model is not None:
+            if not isinstance(model, str) or not model.strip():
+                raise ValueError("model must not be empty")
+            self.model = model.strip()
+        elif "GEMINI_MODEL" in os.environ:
+            env_model = os.environ["GEMINI_MODEL"].strip()
+            if not env_model:
+                raise ValueError("GEMINI_MODEL environment variable is set but empty")
+            self.model = env_model
+        else:
+            self.model = self.DEFAULT_MODEL
+
+        if isinstance(thinking_budget, bool) or not isinstance(thinking_budget, int) or not (0 <= thinking_budget <= 8192):
+            raise ValueError(f"thinking_budget must be an integer in [0, 8192], got {thinking_budget!r}")
+
         self.mock_mode = mock_mode
         self.thinking_budget = thinking_budget
         self.preprocess_patches = preprocess_patches
@@ -379,8 +474,6 @@ class GeminiWordCorrector:
         # 9. Digit '0' inside uppercase word or letter 'O' inside numeric sequence
         if "2O26" in word:
             return "correct", word.replace("2O26", "2026"), "OCR letter 'O' replaced with digit '0' in year code.", "correct_handwriting", []
-        if "INV-2O26" in word:
-            return "correct", word.replace("2O26", "2026"), "OCR letter 'O' replaced with digit '0' in invoice code.", "correct_handwriting", []
 
         # 10. Trailing colon on word
         if word.endswith(":") and len(word) > 1 and word not in ["http:", "https:"]:
@@ -394,13 +487,13 @@ class GeminiWordCorrector:
             artifacts.append("outer_box_border")
             return "correct", cleaned_ticks, f"Stray quote/tick artifact removed from '{word}'.", "correct_form_artifact", artifacts
 
-        # 12. Leading stray dashes or dots
-        if word.startswith(("-", ".", "~", "^", "|", "•")) and len(word) > 1 and word[1].isalnum():
+        # 12. Leading stray dashes or dots (preserve negative numbers like '-50' or '-3.14')
+        if word.startswith(("-", ".", "~", "^", "|", "•")) and len(word) > 1 and word[1].isalnum() and not re.match(r"^-\d", word):
             artifacts.append("comb_tick")
             return "correct", word.lstrip("-.~^|•"), f"Leading scan artifact removed from '{word}'.", "correct_form_artifact", artifacts
 
-        # 13. Merged periods inside lowercase words (e.g. 'raised.a' -> 'raised a')
-        if re.search(r"[a-z]\.[a-z]", word):
+        # 13. Merged periods inside lowercase words (preserve emails and URLs/domains)
+        if re.search(r"[a-z]\.[a-z]", word) and "@" not in word and not word.lower().startswith(("http://", "https://", "www.")):
             return "correct", word.replace(".", " "), f"Merged period in '{word}' separated into distinct words.", "correct_handwriting", []
 
         # 14. Trailing exclamation on numeric years
@@ -436,12 +529,20 @@ class GeminiWordCorrector:
 
         return "approve", word, "Adversarial Judge: Confirmed valid token spelling corroborated by image strokes.", "approve_accurate", []
 
+    def _open_request(self, req: urllib.request.Request, timeout: int = 45):
+        """Execute HTTP request without following redirects or ambient proxies."""
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirectHandler())
+        return opener.open(req, timeout=timeout)
+
     def _call_gemini_api(self, prompt_or_parts: Any) -> List[Dict[str, Any]]:
         """Send a generateContent request to Gemini 3.8 Flash REST API with thinking budget support."""
-        if self.mock_mode or not self.api_key:
-            if not self.mock_mode and not self.api_key:
-                logger.warning("No GEMINI_API_KEY provided; returning mock heuristic fallback.")
+        if self.mock_mode:
             return []
+        if not self.api_key:
+            raise ValueError(
+                "Gemini API key is required when mock_mode=False. "
+                "Provide api_key, set GEMINI_API_KEY, or enable mock_mode=True."
+            )
 
         if isinstance(prompt_or_parts, str):
             parts = [{"text": prompt_or_parts}]
@@ -450,7 +551,8 @@ class GeminiWordCorrector:
         else:
             parts = [prompt_or_parts]
 
-        url = f"{self.API_BASE_URL}/{self.model}:generateContent?key={self.api_key}"
+        encoded_model = urllib.parse.quote(self.model, safe="")
+        url = f"{self.API_BASE_URL}/{encoded_model}:generateContent"
         gen_config: Dict[str, Any] = {
             "temperature": 0.1,
         }
@@ -472,13 +574,16 @@ class GeminiWordCorrector:
         req = urllib.request.Request(
             url,
             data=data_bytes,
-            headers={"Content-Type": "application/json"},
+            headers={
+                "Content-Type": "application/json",
+                "x-goog-api-key": self.api_key,
+            },
             method="POST",
         )
 
         try:
-            with urllib.request.urlopen(req, timeout=45) as resp:
-                resp_data = json.loads(resp.read().decode("utf-8"))
+            with self._open_request(req, timeout=45) as resp:
+                resp_data = json.loads(resp.read().decode("utf-8", errors="replace"))
                 candidates = resp_data.get("candidates", [])
                 if not candidates:
                     logger.warning("Gemini returned no candidates.")
@@ -490,20 +595,19 @@ class GeminiWordCorrector:
                 non_thought_parts = [
                     p.get("text", "")
                     for p in content_parts
-                    if not p.get("thought", False) and "text" in p
+                    if isinstance(p, dict) and not p.get("thought", False) and isinstance(p.get("text"), str)
                 ]
 
-                part_text = non_thought_parts[-1] if non_thought_parts else (content_parts[-1].get("text", "[]") if content_parts else "[]")
-                clean_text = part_text.strip()
-                if clean_text.startswith("```"):
-                    clean_text = re.sub(r"^```(?:json)?\s*", "", clean_text)
-                    clean_text = re.sub(r"\s*```$", "", clean_text)
-                json_match = re.search(r"\[\s*\{.*\}\s*\]", clean_text, re.DOTALL)
-                if json_match:
-                    clean_text = json_match.group(0)
-                return json.loads(clean_text)
+                if non_thought_parts:
+                    part_text = non_thought_parts[-1]
+                elif content_parts and isinstance(content_parts[-1], dict):
+                    part_text = str(content_parts[-1].get("text", "[]"))
+                else:
+                    part_text = "[]"
+
+                return _extract_json_array(part_text)
         except urllib.error.HTTPError as ex:
-            error_body = ex.read().decode("utf-8") if ex.fp else str(ex)
+            error_body = ex.read().decode("utf-8", errors="replace") if ex.fp else str(ex)
             logger.error("Gemini API HTTP %d error: %s", ex.code, error_body)
             raise RuntimeError(f"Gemini API request failed: HTTP {ex.code} - {error_body}") from ex
         except Exception as ex:
@@ -520,6 +624,14 @@ class GeminiWordCorrector:
         Uses dual-view sub-image patch preprocessing and adversarial verification.
         Returns a list of suggestion objects.
         """
+        if not isinstance(extraction_dict, dict):
+            raise ValueError("extraction_dict must be a JSON object")
+        if not self.mock_mode and not self.api_key:
+            raise ValueError(
+                "Gemini API key is required when mock_mode=False. "
+                "Provide api_key, set GEMINI_API_KEY, or enable mock_mode=True."
+            )
+
         thresh = threshold if threshold is not None else extraction_dict.get("metadata", {}).get("low_confidence_threshold", 0.85)
         pages = extraction_dict.get("pages", [])
 
@@ -566,8 +678,8 @@ class GeminiWordCorrector:
         if not items_to_review:
             return []
 
-        # Mock fallback for offline or zero-key environments
-        if self.mock_mode or not self.api_key:
+        # Explicit offline mock mode
+        if self.mock_mode:
             results = []
             for item in items_to_review:
                 word = item["original_word"]
@@ -617,19 +729,34 @@ class GeminiWordCorrector:
         items_to_review: List[Dict[str, Any]],
         item_mapping: List[Tuple[int, int]],
     ) -> List[Dict[str, Any]]:
-        """Map raw LLM responses back to page and word indices with complete metadata."""
+        """Map raw LLM responses back to page and word indices with validated metadata."""
+        if not isinstance(raw_results, list):
+            raise ValueError("LLM response must be a list of suggestion objects")
+
         enriched: List[Dict[str, Any]] = []
-        indexed_responses = {r.get("index"): r for r in raw_results if "index" in r}
+        indexed_responses = {
+            r.get("index"): r
+            for r in raw_results
+            if isinstance(r, dict) and isinstance(r.get("index"), int) and not isinstance(r.get("index"), bool)
+        }
 
         for i, item in enumerate(items_to_review):
             resp = indexed_responses.get(i)
             p_idx, w_idx = item_mapping[i]
             if resp:
-                action = resp.get("action", "approve")
-                suggested = resp.get("suggested_word", item["original_word"])
-                reason = resp.get("reason", "Analyzed by Adversarial Gemini Judge.")
-                verdict = resp.get("verdict", "correct_handwriting" if action == "correct" else "approve_accurate")
-                artifacts = resp.get("form_artifacts_detected", item.get("detected_artifacts", []))
+                raw_action = resp.get("action", "approve")
+                action = raw_action if raw_action in _VALID_ACTIONS else "uncertain"
+                raw_suggested = resp.get("suggested_word", item["original_word"])
+                suggested = raw_suggested if isinstance(raw_suggested, str) else item["original_word"]
+                raw_reason = resp.get("reason")
+                reason = raw_reason if isinstance(raw_reason, str) and raw_reason.strip() else "Analyzed by Adversarial Gemini Judge."
+                raw_verdict = resp.get("verdict")
+                if isinstance(raw_verdict, str) and raw_verdict.strip():
+                    verdict = raw_verdict
+                else:
+                    verdict = "correct_handwriting" if action == "correct" else ("uncertain_illegible" if action == "uncertain" else "approve_accurate")
+                raw_artifacts = resp.get("form_artifacts_detected", item.get("detected_artifacts", []))
+                artifacts = [a for a in raw_artifacts if isinstance(a, str)] if isinstance(raw_artifacts, list) else []
             else:
                 action = "approve"
                 suggested = item["original_word"]
@@ -665,65 +792,109 @@ class GeminiWordCorrector:
         If auto_apply_all is True (Option B), updates word tokens, plain text, and metrics.
         """
         pages = extraction_dict.get("pages", [])
-        llm_corrected_count = 0
-        llm_approved_count = 0
 
         clean_suggestions = []
         for s in suggestions:
+            if not isinstance(s, dict):
+                continue
+            page_num = s.get("page")
+            word_idx = s.get("word_index")
+            if isinstance(page_num, bool) or not isinstance(page_num, int) or page_num < 1:
+                continue
+            if isinstance(word_idx, bool) or not isinstance(word_idx, int) or word_idx < 0:
+                continue
+            action = s.get("action") if s.get("action") in _VALID_ACTIONS else "uncertain"
             clean_item: Dict[str, Any] = {
-                "page": s["page"],
-                "word_index": s["word_index"],
-                "original_word": s["original_word"],
-                "suggested_word": s["suggested_word"],
-                "action": s["action"],
-                "reason": s["reason"],
-                "confidence": s["confidence"],
+                "page": page_num,
+                "word_index": word_idx,
+                "original_word": str(s.get("original_word", "")),
+                "suggested_word": str(s.get("suggested_word", "")),
+                "action": action,
+                "reason": str(s.get("reason", "")),
             }
-            if "verdict" in s:
+            if "confidence" in s and isinstance(s["confidence"], (int, float)) and not isinstance(s["confidence"], bool):
+                clean_item["confidence"] = s["confidence"]
+            if "verdict" in s and isinstance(s["verdict"], str):
                 clean_item["verdict"] = s["verdict"]
-            if "form_artifacts_detected" in s:
-                clean_item["form_artifacts_detected"] = s["form_artifacts_detected"]
+            if "form_artifacts_detected" in s and isinstance(s["form_artifacts_detected"], list):
+                clean_item["form_artifacts_detected"] = [a for a in s["form_artifacts_detected"] if isinstance(a, str)]
             clean_suggestions.append(clean_item)
         extraction_dict["llm_suggestions"] = clean_suggestions
 
         if auto_apply_all:
+            purged_corrected_count = 0
             for s in suggestions:
-                p_idx = s.get("page_index", s["page"] - 1)
-                w_idx = s["word_index"]
-                if p_idx < len(pages) and w_idx < len(pages[p_idx].get("words", [])):
-                    w = pages[p_idx]["words"][w_idx]
-                    w["original_word"] = s["original_word"]
-                    w["suggested_word"] = s["suggested_word"]
-                    w["correction_source"] = self.model
-                    w["correction_reason"] = s["reason"]
+                if not isinstance(s, dict):
+                    continue
+                p_idx = s.get("page_index")
+                if p_idx is None:
+                    page_num = s.get("page")
+                    if isinstance(page_num, bool) or not isinstance(page_num, int):
+                        continue
+                    p_idx = page_num - 1
+                w_idx = s.get("word_index")
+                if (
+                    isinstance(p_idx, bool)
+                    or not isinstance(p_idx, int)
+                    or isinstance(w_idx, bool)
+                    or not isinstance(w_idx, int)
+                    or not (0 <= p_idx < len(pages))
+                ):
+                    continue
+                page_words = pages[p_idx].get("words", [])
+                if not (0 <= w_idx < len(page_words)):
+                    continue
 
-                    if s["action"] == "correct" and s["suggested_word"] != s["original_word"]:
-                        w["word"] = s["suggested_word"]
-                        w["confidence"] = 1.0
-                        w["llm_corrected"] = True
-                        llm_corrected_count += 1
-                    elif s["action"] == "approve":
-                        w["confidence"] = 1.0
-                        w["llm_approved"] = True
-                        llm_approved_count += 1
+                action = s.get("action") if s.get("action") in _VALID_ACTIONS else "uncertain"
+                suggested = s.get("suggested_word")
+                if not isinstance(suggested, str):
+                    continue
+
+                w = page_words[w_idx]
+                w.setdefault("original_word", w["word"])
+                w["suggested_word"] = suggested
+                w["correction_source"] = self.model
+                w["correction_reason"] = str(s.get("reason", ""))
+
+                if action == "correct" and suggested != w["word"]:
+                    w["word"] = suggested
+                    w["confidence"] = 1.0
+                    w["llm_corrected"] = True
+                elif action == "approve":
+                    w["confidence"] = 1.0
+                    w["llm_approved"] = True
 
             for p in pages:
-                # Omit empty / deleted noise tokens from plain text output
-                p["text"] = " ".join(w["word"] for w in p["words"] if w["word"].strip())
-                non_empty_words = [w for w in p["words"] if w["word"].strip()]
-                if non_empty_words:
-                    p["mean_confidence"] = round(sum(w["confidence"] for w in non_empty_words) / len(non_empty_words), 4)
+                kept_words = []
+                for w in p.get("words", []):
+                    if w.get("word", "").strip():
+                        kept_words.append(w)
+                    elif w.get("llm_corrected"):
+                        purged_corrected_count += 1
+                p["words"] = kept_words
+                p["word_count"] = len(kept_words)
+                p["text"] = " ".join(w["word"] for w in kept_words)
+                if kept_words:
+                    p["mean_confidence"] = round(sum(w["confidence"] for w in kept_words) / len(kept_words), 4)
+                else:
+                    p["mean_confidence"] = 1.0
 
             extraction_dict["full_text"] = "\n\n".join(p["text"] for p in pages if p["text"].strip())
 
-            thresh = extraction_dict.get("metadata", {}).get("low_confidence_threshold", 0.85)
+            meta = extraction_dict.setdefault("metadata", {})
+            thresh = meta.get("low_confidence_threshold", 0.85)
             all_words = []
             low_list = []
+            retained_llm_corrected = 0
+            retained_llm_approved = 0
             for p in pages:
                 for w in p["words"]:
-                    if w["word"].strip():
-                        all_words.append(w)
-                    if w["confidence"] < thresh and w["word"].strip():
+                    all_words.append(w)
+                    if w.get("llm_corrected"):
+                        retained_llm_corrected += 1
+                    if w.get("llm_approved"):
+                        retained_llm_approved += 1
+                    if w["confidence"] < thresh:
                         low_list.append({
                             "word": w["word"],
                             "confidence": w["confidence"],
@@ -733,16 +904,18 @@ class GeminiWordCorrector:
                             "reason": "ocr_uncertainty" if w["source"] == "ocr" else "encoding_anomaly",
                         })
 
-            meta = extraction_dict.get("metadata", {})
+            meta["total_words"] = len(all_words)
             meta["low_confidence_count"] = len(low_list)
-            meta["llm_corrections_count"] = llm_corrected_count
-            meta["llm_approved_count"] = llm_approved_count
+            meta["llm_corrections_count"] = retained_llm_corrected + purged_corrected_count
+            meta["llm_approved_count"] = retained_llm_approved
             meta["llm_model"] = self.model
-            if self.thinking_budget and self.thinking_budget > 0:
-                meta["thinking_budget"] = self.thinking_budget
+            meta["thinking_budget"] = self.thinking_budget
             if all_words:
                 meta["mean_confidence"] = round(sum(w["confidence"] for w in all_words) / len(all_words), 4)
                 meta["min_confidence"] = round(min(w["confidence"] for w in all_words), 4)
+            else:
+                meta["mean_confidence"] = 1.0
+                meta["min_confidence"] = 1.0
             extraction_dict["low_confidence_words"] = low_list
 
         return extraction_dict
@@ -753,43 +926,66 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Adversarial Gemini 3.8 Flash Correction with Thinking Budget & Preprocessing.")
     parser.add_argument("-i", "--input", required=True, help="Input extraction JSON file.")
     parser.add_argument("-o", "--output", default=None, help="Output JSON file for corrected document.")
-    parser.add_argument("--model", default="gemini-3.8-flash", help="Gemini model identifier (default: gemini-3.8-flash).")
-    parser.add_argument("--thinking-budget", type=int, default=2048, help="Thinking budget token allocation (default: 2048).")
+    parser.add_argument("--model", default=None, help="Gemini model identifier (defaults to GEMINI_MODEL env var or gemini-3.8-flash).")
+    parser.add_argument("--thinking-budget", type=int, default=2048, help="Thinking budget token allocation (default: 2048, range 0..8192).")
     parser.add_argument("--api-key", default=None, help="Gemini API Key (defaults to GEMINI_API_KEY env var).")
     parser.add_argument("--auto-apply", action="store_true", help="Automatically apply all LLM suggestions (Option B).")
     parser.add_argument("--no-preprocess", action="store_true", help="Disable sub-image form artifact preprocessing.")
     parser.add_argument("--mock", action="store_true", help="Run with mock heuristic model for testing.")
     args = parser.parse_args()
 
-    with open(args.input, "r", encoding="utf-8") as f:
-        data = json.load(f)
+    if not args.input.strip():
+        parser.error("--input must not be empty")
+    if args.output is not None and not args.output.strip():
+        parser.error("--output must not be empty")
+    if args.model is not None and not args.model.strip():
+        parser.error("--model must not be empty")
+    if args.api_key is not None and not args.api_key.strip():
+        parser.error("--api-key must not be empty")
+    if not (0 <= args.thinking_budget <= 8192):
+        parser.error(f"--thinking-budget must be in range [0, 8192], got {args.thinking_budget}")
 
-    corrector = GeminiWordCorrector(
-        api_key=args.api_key,
-        model=args.model,
-        mock_mode=args.mock,
-        thinking_budget=args.thinking_budget,
-        preprocess_patches=not args.no_preprocess,
-    )
+    try:
+        with open(args.input, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except Exception as ex:
+        logger.error("Failed to load input JSON '%s': %s", args.input, ex)
+        return 1
 
-    logger.info(
-        "Scanning document with model: %s (thinking_budget: %d, preprocessing: %s)...",
-        corrector.model,
-        corrector.thinking_budget,
-        corrector.preprocess_patches,
-    )
-    suggestions = corrector.correct_low_confidence_tokens(data)
-    logger.info("Generated %d Adversarial Single-Judge suggestions.", len(suggestions))
+    if not isinstance(data, dict):
+        logger.error("Input JSON must be a JSON object, got %s", type(data).__name__)
+        return 1
 
-    updated_data = corrector.apply_suggestions(data, suggestions, auto_apply_all=args.auto_apply)
+    try:
+        corrector = GeminiWordCorrector(
+            api_key=args.api_key,
+            model=args.model,
+            mock_mode=args.mock,
+            thinking_budget=args.thinking_budget,
+            preprocess_patches=not args.no_preprocess,
+        )
 
-    out_json = json.dumps(updated_data, indent=2, ensure_ascii=False)
-    if args.output:
+        logger.info(
+            "Scanning document with model: %s (thinking_budget: %d, preprocessing: %s)...",
+            corrector.model,
+            corrector.thinking_budget,
+            corrector.preprocess_patches,
+        )
+        suggestions = corrector.correct_low_confidence_tokens(data)
+        logger.info("Generated %d Adversarial Single-Judge suggestions.", len(suggestions))
+
+        updated_data = corrector.apply_suggestions(data, suggestions, auto_apply_all=args.auto_apply)
+    except Exception as ex:
+        logger.error("LLM correction failed: %s", ex)
+        return 1
+
+    out_json = json.dumps(updated_data, indent=2, ensure_ascii=False, allow_nan=False)
+    if args.output is not None:
         with open(args.output, "w", encoding="utf-8") as f:
             f.write(out_json)
         logger.info("Saved corrected extraction to: %s", args.output)
     else:
-        print(out_json)
+        _write_stdout_utf8(out_json)
 
     return 0
 

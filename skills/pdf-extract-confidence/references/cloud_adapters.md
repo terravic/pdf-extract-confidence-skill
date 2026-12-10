@@ -42,7 +42,7 @@ When invoking document text recognition endpoints:
   - bbox: Geometry converted to page point dimensions
   - source: "cloud_textract"
 
-## 3. Extensibility Hook
+## 3. Extensibility Pattern
 
-The extractor class in extract_pdf.py defines the BaseCloudAdapter interface. To add a custom cloud backend, implement the extract_page_words(image_or_pdf_bytes, page_number) method and register the engine name in the extractor configuration.
+To integrate a custom cloud OCR backend with `PDFConfidenceExtractor` in `extract_pdf.py`, implement a page extraction helper or subclass method that maps cloud tokens into `WordConfidenceItem` instances (using `source="cloud_docai"` or `source="cloud_textract"` and normalized `WordBox` coordinates in points) and returns a `PageExtractionResult`.
 

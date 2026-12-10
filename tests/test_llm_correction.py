@@ -6,23 +6,51 @@ Option A staged suggestions, and Option B auto-apply modes.
 
 from __future__ import annotations
 
+import base64
+import copy
+import io
 import json
 import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import unittest
+from unittest import mock
 
 SCRIPTS_DIR = Path(__file__).resolve().parent.parent / "skills" / "pdf-extract-confidence" / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 from extract_pdf import PDFConfidenceExtractor, validate_against_schema
-from llm_correction import GeminiWordCorrector, FormPatchPreprocessor
+from llm_correction import GeminiWordCorrector, FormPatchPreprocessor, _extract_json_array
 from PIL import Image, ImageDraw
 
 SAMPLES_DIR = Path(__file__).resolve().parent.parent / "samples"
 SCHEMA_PATH = Path(__file__).resolve().parent.parent / "skills" / "pdf-extract-confidence" / "resources" / "schema.json"
+LLM_SCRIPT = SCRIPTS_DIR / "llm_correction.py"
+
+
+def _clean_env() -> dict:
+    env = dict(os.environ)
+    for var in ("GEMINI_API_KEY", "GOOGLE_API_KEY", "GEMINI_MODEL", "TESSERACT_CMD", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"):
+        env.pop(var, None)
+    env["PYTHONUTF8"] = "1"
+    return env
+
+
+class _MockHTTPResponse:
+    def __init__(self, payload: dict):
+        self._raw = json.dumps(payload).encode("utf-8")
+
+    def read(self) -> bytes:
+        return self._raw
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        return False
 
 
 class TestLLMCorrectionEngine(unittest.TestCase):
@@ -73,9 +101,14 @@ class TestLLMCorrectionEngine(unittest.TestCase):
         }
 
     def test_default_model_identifier(self):
-        corrector = GeminiWordCorrector()
-        self.assertEqual(corrector.model, "gemini-3.8-flash")
-        self.assertEqual(corrector.thinking_budget, 2048)
+        with mock.patch.dict(os.environ, {}, clear=True):
+            corrector = GeminiWordCorrector()
+            self.assertEqual(corrector.model, "gemini-3.8-flash")
+            self.assertEqual(corrector.thinking_budget, 2048)
+
+        with mock.patch.dict(os.environ, {"GEMINI_MODEL": "gemini-2.5-pro"}, clear=True):
+            env_corrector = GeminiWordCorrector()
+            self.assertEqual(env_corrector.model, "gemini-2.5-pro")
 
     def test_context_window_extraction(self):
         corrector = GeminiWordCorrector()
@@ -146,7 +179,7 @@ class TestLLMCorrectionEngine(unittest.TestCase):
             "--llm-model", "gemini-3.7-flash",
             "--validate",
         ]
-        result = subprocess.run(cmd, capture_output=True, text=True, check=True)
+        result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", env=_clean_env(), check=True)
         output_data = json.loads(result.stdout)
 
         self.assertIn("llm_suggestions", output_data)
@@ -220,8 +253,7 @@ class TestLLMCorrectionEngine(unittest.TestCase):
         self.assertTrue(np.any(arr < 128))
 
     def test_thinking_aware_response_parser(self):
-        corrector = GeminiWordCorrector(mock_mode=True)
-        # Mock Gemini 3.8 Flash multi-part API response containing thought: true
+        corrector = GeminiWordCorrector(api_key="test-key", mock_mode=False)
         mock_response = {
             "candidates": [
                 {
@@ -229,7 +261,7 @@ class TestLLMCorrectionEngine(unittest.TestCase):
                         "parts": [
                             {
                                 "thought": True,
-                                "text": "Analyzing sub-image patches for form artifacts and handwriting strokes. Item 0 shows vertical comb tick '|' before 'Smith'. Recommending correction."
+                                "text": "Analyzing sub-image patches for form artifacts. Item 0 shows vertical comb tick '|' before 'Smith'."
                             },
                             {
                                 "text": json.dumps([
@@ -249,16 +281,158 @@ class TestLLMCorrectionEngine(unittest.TestCase):
                 }
             ]
         }
-        # Verify non-thought extraction
-        content_parts = mock_response["candidates"][0]["content"]["parts"]
-        non_thought_parts = [
-            p.get("text", "") for p in content_parts if not p.get("thought", False) and "text" in p
-        ]
-        part_text = non_thought_parts[-1]
-        parsed = json.loads(part_text)
+        with mock.patch.object(corrector, "_open_request", return_value=_MockHTTPResponse(mock_response)) as mocked_open:
+            parsed = corrector._call_gemini_api("test prompt")
+            mocked_open.assert_called_once()
         self.assertEqual(len(parsed), 1)
         self.assertEqual(parsed[0]["suggested_word"], "Smith")
         self.assertEqual(parsed[0]["verdict"], "correct_form_artifact")
+
+    def test_api_key_sent_in_header_not_url_and_model_quoted(self):
+        corrector = GeminiWordCorrector(api_key="secret-key-123", model="gemini/3.8?bad=1", mock_mode=False)
+        captured_req = {}
+
+        def fake_open(req, timeout=45):
+            captured_req["url"] = req.full_url
+            captured_req["headers"] = {k.lower(): v for k, v in req.header_items()}
+            return _MockHTTPResponse({"candidates": [{"content": {"parts": [{"text": "[]"}]}}]})
+
+        with mock.patch.object(corrector, "_open_request", side_effect=fake_open):
+            result = corrector._call_gemini_api("hello")
+
+        self.assertEqual(result, [])
+        self.assertNotIn("secret-key-123", captured_req["url"])
+        self.assertNotIn("?key=", captured_req["url"])
+        self.assertIn("gemini%2F3.8%3Fbad%3D1:generateContent", captured_req["url"])
+        self.assertEqual(captured_req["headers"].get("x-goog-api-key"), "secret-key-123")
+
+    def test_multi_array_response_parsing_and_invalid_shape_rejection(self):
+        prose = (
+            'Preliminary notes [{"note": "ignored"}] and more text.\n'
+            'Final output:\n[{"index": 0, "original_word": "T0tal", "action": "correct", "suggested_word": "Total", "reason": "0->o"}]'
+        )
+        parsed = _extract_json_array(prose)
+        self.assertEqual(len(parsed), 1)
+        self.assertEqual(parsed[0]["suggested_word"], "Total")
+
+        with self.assertRaises(ValueError):
+            _extract_json_array('{"not": "a list"}')
+        with self.assertRaises(ValueError):
+            _extract_json_array('[1, 2, 3]')
+
+    def test_truthiness_fail_closed_and_missing_key_rejected(self):
+        with mock.patch.dict(os.environ, {"GOOGLE_API_KEY": "fallback-secret"}, clear=True):
+            with self.assertRaises(ValueError):
+                GeminiWordCorrector(api_key="")
+        with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "", "GOOGLE_API_KEY": "fallback-secret"}, clear=True):
+            with self.assertRaises(ValueError):
+                GeminiWordCorrector()
+        with mock.patch.dict(os.environ, {"GEMINI_MODEL": ""}, clear=True):
+            with self.assertRaises(ValueError):
+                GeminiWordCorrector(mock_mode=True)
+        with self.assertRaises(ValueError):
+            GeminiWordCorrector(model="", mock_mode=True)
+        with self.assertRaises(ValueError):
+            GeminiWordCorrector(thinking_budget=-1, mock_mode=True)
+
+        # Missing API key when mock_mode=False must fail closed instead of stamping gemini-3.8-flash
+        with mock.patch.dict(os.environ, {}, clear=True):
+            corrector = GeminiWordCorrector(mock_mode=False)
+            with self.assertRaises(ValueError):
+                corrector.correct_low_confidence_tokens(self.sample_extraction)
+
+    def test_apply_suggestions_negative_index_noise_purge_and_idempotence(self):
+        corrector = GeminiWordCorrector(mock_mode=True)
+        doc = copy.deepcopy(self.sample_extraction)
+
+        # Negative indices must be ignored without corrupting the last word
+        bad_suggestions = [
+            {
+                "page": 0,
+                "page_index": 0,
+                "word_index": -1,
+                "original_word": "2026-08-28",
+                "suggested_word": "CORRUPTED",
+                "action": "correct",
+                "reason": "malicious negative index",
+                "confidence": 0.5,
+            }
+        ]
+        updated = corrector.apply_suggestions(doc, bad_suggestions, auto_apply_all=True)
+        self.assertEqual(updated["pages"][0]["words"][-1]["word"], "2026-08-28")
+        self.assertEqual(updated["llm_suggestions"], [])
+
+        # Noise purge removes empty token, updates word_count & total_words, and handles all-words-purged
+        noise_doc = copy.deepcopy(self.sample_extraction)
+        noise_doc["pages"][0]["words"] = [
+            {"word": "|", "confidence": 0.4, "source": "ocr", "bbox": {"x0": 1, "top": 1, "x1": 5, "bottom": 10}},
+        ]
+        noise_doc["pages"][0]["word_count"] = 1
+        noise_doc["metadata"]["total_words"] = 1
+        noise_sug = corrector.correct_low_confidence_tokens(noise_doc)
+        purged = corrector.apply_suggestions(noise_doc, noise_sug, auto_apply_all=True)
+        self.assertEqual(purged["pages"][0]["words"], [])
+        self.assertEqual(purged["pages"][0]["word_count"], 0)
+        self.assertEqual(purged["metadata"]["total_words"], 0)
+        self.assertEqual(purged["metadata"]["mean_confidence"], 1.0)
+        self.assertEqual(purged["metadata"]["min_confidence"], 1.0)
+        self.assertEqual(purged["metadata"]["llm_corrections_count"], 1)
+        valid, err = validate_against_schema(purged, SCHEMA_PATH)
+        self.assertTrue(valid, f"Purged output failed schema: {err}")
+
+        # Repeated runs preserve original_word and clamp invalid LLM actions to uncertain
+        doc2 = copy.deepcopy(self.sample_extraction)
+        enriched = corrector._enrich_suggestions(
+            [{"index": 0, "action": "delete_everything", "suggested_word": "X", "reason": "bad"}],
+            [{"page": 1, "original_word": "INV-2O26-8841", "confidence": 0.71, "source": "ocr"}],
+            [(0, 2)],
+        )
+        self.assertEqual(enriched[0]["action"], "uncertain")
+
+        sug1 = [{"page": 1, "page_index": 0, "word_index": 2, "original_word": "INV-2O26-8841", "suggested_word": "INV-2026-8841", "action": "correct", "reason": "fix1", "confidence": 0.71}]
+        corrector.apply_suggestions(doc2, sug1, auto_apply_all=True)
+        sug2 = [{"page": 1, "page_index": 0, "word_index": 2, "original_word": "INV-2026-8841", "suggested_word": "INV-2026-8842", "action": "correct", "reason": "fix2", "confidence": 1.0}]
+        corrector.apply_suggestions(doc2, sug2, auto_apply_all=True)
+        self.assertEqual(doc2["pages"][0]["words"][2]["original_word"], "INV-2O26-8841")
+        self.assertEqual(doc2["pages"][0]["words"][2]["word"], "INV-2026-8842")
+
+    def test_rgba_png_crop_and_heuristic_preservation(self):
+        # RGBA PNG data URI should crop cleanly without silent JPEG failure
+        rgba = Image.new("RGBA", (100, 60), (255, 255, 255, 255))
+        draw = ImageDraw.Draw(rgba)
+        draw.rectangle([(10, 10), (80, 50)], outline=(0, 0, 0, 255), width=2)
+        buf = io.BytesIO()
+        rgba.save(buf, format="PNG")
+        uri = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+
+        raw_b64, enh_b64, _ = FormPatchPreprocessor.crop_dual_patch_b64(
+            uri, {"x0": 10, "top": 10, "x1": 80, "bottom": 50}, 100.0, 60.0
+        )
+        self.assertIsNotNone(raw_b64)
+        self.assertIsNotNone(enh_b64)
+
+        # Heuristics must preserve negative numbers and email addresses
+        corrector = GeminiWordCorrector(mock_mode=True)
+        self.assertEqual(corrector._apply_heuristic_ocr_fix("-50", "Balance: -50 USD")[1], "-50")
+        self.assertEqual(corrector._apply_heuristic_ocr_fix("billing@example.com", "Contact billing@example.com")[1], "billing@example.com")
+
+    def test_llm_cli_rejects_non_object_json_and_empty_flags(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            bad_json = Path(tmpdir) / "list.json"
+            bad_json.write_text("[]", encoding="utf-8")
+            res = subprocess.run(
+                [sys.executable, str(LLM_SCRIPT), "--input", str(bad_json), "--mock"],
+                capture_output=True, text=True, encoding="utf-8", env=_clean_env(),
+            )
+            self.assertNotEqual(res.returncode, 0)
+
+            good_json = Path(tmpdir) / "good.json"
+            good_json.write_text(json.dumps(self.sample_extraction), encoding="utf-8")
+            res_empty_out = subprocess.run(
+                [sys.executable, str(LLM_SCRIPT), "--input", str(good_json), "--output", "", "--mock"],
+                capture_output=True, text=True, encoding="utf-8", env=_clean_env(),
+            )
+            self.assertNotEqual(res_empty_out.returncode, 0)
 
 
 if __name__ == "__main__":

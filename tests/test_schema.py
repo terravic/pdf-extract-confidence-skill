@@ -9,6 +9,7 @@ if str(SCRIPTS_DIR) not in sys.path:
 
 from extract_pdf import (
     PDFConfidenceExtractor,
+    _validate_structurally,
     validate_against_schema,
 )
 
@@ -160,6 +161,116 @@ class TestSchemaValidation(unittest.TestCase):
         }
         is_valid, error = validate_against_schema(valid_dict, SCHEMA_PATH)
         self.assertFalse(is_valid)
+
+    def _minimal_valid_doc(self):
+        return {
+            "metadata": {
+                "filename": "doc.pdf",
+                "total_pages": 1,
+                "extraction_engine": "hybrid_extractor",
+                "timestamp_utc": "2026-08-28T12:00:00Z",
+                "total_words": 1,
+                "mean_confidence": 0.72,
+                "min_confidence": 0.72,
+                "low_confidence_count": 1,
+                "low_confidence_threshold": 0.85,
+            },
+            "full_text": "hello",
+            "pages": [
+                {
+                    "page_number": 1,
+                    "page_type": "ocr",
+                    "width": 612.0,
+                    "height": 792.0,
+                    "word_count": 1,
+                    "mean_confidence": 0.72,
+                    "text": "hello",
+                    "words": [
+                        {
+                            "word": "hello",
+                            "confidence": 0.72,
+                            "source": "ocr",
+                            "bbox": {"x0": 1.0, "top": 2.0, "x1": 10.0, "bottom": 12.0},
+                        }
+                    ],
+                }
+            ],
+            "low_confidence_words": [
+                {
+                    "word": "hello",
+                    "confidence": 0.72,
+                    "page": 1,
+                    "source": "ocr",
+                    "bbox": {"x0": 1.0, "top": 2.0, "x1": 10.0, "bottom": 12.0},
+                    "reason": "ocr_uncertainty",
+                }
+            ],
+        }
+
+    def test_structural_validator_rejects_rapidocr_source_enum(self):
+        doc = self._minimal_valid_doc()
+        doc["pages"][0]["words"][0]["source"] = "rapidocr"
+        ok, err = _validate_structurally(doc)
+        self.assertFalse(ok)
+        self.assertIn("source", err or "")
+
+    def test_structural_validator_rejects_extra_wordIndex_and_missing_reason(self):
+        doc = self._minimal_valid_doc()
+        doc["low_confidence_words"][0]["wordIndex"] = 0
+        ok, err = _validate_structurally(doc)
+        self.assertFalse(ok)
+        self.assertIn("wordIndex", err or "")
+
+        doc2 = self._minimal_valid_doc()
+        del doc2["low_confidence_words"][0]["reason"]
+        ok2, err2 = _validate_structurally(doc2)
+        self.assertFalse(ok2)
+        self.assertIn("reason", err2 or "")
+
+    def test_structural_validator_rejects_bad_bbox_and_llm_suggestions(self):
+        doc = self._minimal_valid_doc()
+        doc["pages"][0]["words"][0]["bbox"]["extra"] = 1.0
+        ok, _ = _validate_structurally(doc)
+        self.assertFalse(ok)
+
+        doc2 = self._minimal_valid_doc()
+        doc2["llm_suggestions"] = [
+            {
+                "page": 1,
+                "word_index": -1,
+                "original_word": "hello",
+                "suggested_word": "Hello",
+                "action": "correct",
+                "reason": "cap",
+            }
+        ]
+        ok2, _ = _validate_structurally(doc2)
+        self.assertFalse(ok2)
+
+        doc3 = self._minimal_valid_doc()
+        doc3["llm_suggestions"] = [
+            {
+                "page": 1,
+                "word_index": 0,
+                "original_word": "hello",
+                "suggested_word": "Hello",
+                "action": "bogus_action",
+                "reason": "cap",
+            }
+        ]
+        ok3, _ = _validate_structurally(doc3)
+        self.assertFalse(ok3)
+
+    def test_structural_validator_rejects_nan_and_additional_properties(self):
+        doc = self._minimal_valid_doc()
+        doc["metadata"]["low_confidence_threshold"] = float("nan")
+        ok, _ = _validate_structurally(doc)
+        self.assertFalse(ok)
+
+        doc2 = self._minimal_valid_doc()
+        doc2["unexpected_root_field"] = True
+        ok2, _ = _validate_structurally(doc2)
+        self.assertFalse(ok2)
 
 
 if __name__ == "__main__":

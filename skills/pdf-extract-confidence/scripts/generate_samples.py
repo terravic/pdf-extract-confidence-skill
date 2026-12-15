@@ -11,17 +11,15 @@ Generates realistic test PDF files containing 100% synthetic, non-PHI, non-PII d
 from __future__ import annotations
 
 import io
-import os
 from pathlib import Path
 import sys
 
-from PIL import Image, ImageDraw, ImageFilter, ImageFont
-import pypdfium2 as pdfium
+from PIL import Image, ImageDraw
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import letter
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import inch
-from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from reportlab.platypus import Image as RLImage, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 
 def create_digital_invoice(output_path: Path) -> Path:
@@ -184,81 +182,95 @@ def create_mixed_report(output_path: Path) -> Path:
     draw.text((15, 34), "AUDIT ID: SYNTH-2026-9A", fill=(180, 40, 40, 255))
     stamp_img = stamp_img.rotate(3.5, resample=Image.Resampling.BICUBIC, expand=True)
 
-    stamp_path = output_path.parent / "temp_stamp.png"
-    stamp_img.save(stamp_path)
+    stamp_buf = io.BytesIO()
+    stamp_img.save(stamp_buf, format="PNG")
+    stamp_buf.seek(0)
 
-    try:
-        from reportlab.platypus import Image as RLImage, PageBreak
+    doc = SimpleDocTemplate(
+        str(output_path),
+        pagesize=letter,
+        rightMargin=54,
+        leftMargin=54,
+        topMargin=54,
+        bottomMargin=54,
+    )
+    styles = getSampleStyleSheet()
+    story = []
 
-        doc = SimpleDocTemplate(
-            str(output_path),
-            pagesize=letter,
-            rightMargin=54,
-            leftMargin=54,
-            topMargin=54,
-            bottomMargin=54,
-        )
-        styles = getSampleStyleSheet()
-        story = []
+    # Page 1: Digital Executive Report
+    story.append(Paragraph("<b>QUARTERLY INFRASTRUCTURE AUDIT REPORT</b>", styles["Heading1"]))
+    story.append(Paragraph("Document ID: REP-2026-Q3-009 | Security Classification: Synthetic Internal", styles["Normal"]))
+    story.append(Spacer(1, 0.2 * inch))
 
-        # Page 1: Digital Executive Report
-        story.append(Paragraph("<b>QUARTERLY INFRASTRUCTURE AUDIT REPORT</b>", styles["Heading1"]))
-        story.append(Paragraph("Document ID: REP-2026-Q3-009 | Security Classification: Synthetic Internal", styles["Normal"]))
-        story.append(Spacer(1, 0.2 * inch))
+    p1_text = (
+        "This quarterly audit report evaluates the system reliability, latency benchmarks, and disaster recovery "
+        "protocols implemented across synthetic region clusters. All synthetic services maintained an uptime of "
+        "99.995% during the evaluated quarterly cycle. Backup replication tests were completed with zero packet loss "
+        "and all database schema migrations executed within the scheduled maintenance windows."
+    )
+    story.append(Paragraph(p1_text, styles["Normal"]))
+    story.append(Spacer(1, 0.2 * inch))
 
-        p1_text = (
-            "This quarterly audit report evaluates the system reliability, latency benchmarks, and disaster recovery "
-            "protocols implemented across synthetic region clusters. All synthetic services maintained an uptime of "
-            "99.995% during the evaluated quarterly cycle. Backup replication tests were completed with zero packet loss "
-            "and all database schema migrations executed within the scheduled maintenance windows."
-        )
-        story.append(Paragraph(p1_text, styles["Normal"]))
-        story.append(Spacer(1, 0.2 * inch))
+    story.append(Paragraph("<b>Key Performance Indicators</b>", styles["Heading3"]))
+    kpi_data = [
+        ["Metric Name", "Target SLA", "Observed Value", "Compliance Status"],
+        ["API Response Latency (p99)", "< 45 ms", "28.4 ms", "PASSED"],
+        ["Database Query Throughput", "> 10,000 QPS", "14,250 QPS", "PASSED"],
+        ["Disaster Recovery RTO", "< 15 minutes", "4.2 minutes", "PASSED"],
+        ["Security Vulnerability Count", "0 Critical", "0 Critical", "PASSED"],
+    ]
+    kpi_table = Table(kpi_data, colWidths=[2.5 * inch, 1.2 * inch, 1.3 * inch, 1.5 * inch])
+    kpi_table.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1A365D")),
+        ("TEXTCOLOR", (0, 0), (-1, 0), colors.whitesmoke),
+        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+        ("FONTSIZE", (0, 0), (-1, -1), 9),
+        ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#CBD5E0")),
+        ("ALIGN", (1, 0), (-1, -1), "CENTER"),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+        ("TOPPADDING", (0, 0), (-1, -1), 5),
+    ]))
+    story.append(kpi_table)
 
-        story.append(Paragraph("<b>Key Performance Indicators</b>", styles["Heading3"]))
-        kpi_data = [
-            ["Metric Name", "Target SLA", "Observed Value", "Compliance Status"],
-            ["API Response Latency (p99)", "< 45 ms", "28.4 ms", "PASSED"],
-            ["Database Query Throughput", "> 10,000 QPS", "14,250 QPS", "PASSED"],
-            ["Disaster Recovery RTO", "< 15 minutes", "4.2 minutes", "PASSED"],
-            ["Security Vulnerability Count", "0 Critical", "0 Critical", "PASSED"],
-        ]
-        kpi_table = Table(kpi_data, colWidths=[2.5 * inch, 1.2 * inch, 1.3 * inch, 1.5 * inch])
-        kpi_table.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1A365D")),
-            ("TEXTCOLOR", (0, 0), (-1, 0), colors.whitesmoke),
-            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-            ("FONTSIZE", (0, 0), (-1, -1), 9),
-            ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#CBD5E0")),
-            ("ALIGN", (1, 0), (-1, -1), "CENTER"),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
-            ("TOPPADDING", (0, 0), (-1, -1), 5),
-        ]))
-        story.append(kpi_table)
+    # Page 2: Sign-off page with digital text and embedded approval stamp image
+    story.append(PageBreak())
+    story.append(Paragraph("<b>Section 2: Authorization and Compliance Sign-Off</b>", styles["Heading2"]))
+    story.append(Spacer(1, 0.15 * inch))
+    story.append(Paragraph(
+        "The signatures and verification stamps below confirm that the infrastructure components described in this "
+        "document have undergone rigorous testing in accordance with standard synthetic governance protocols.",
+        styles["Normal"]
+    ))
+    story.append(Spacer(1, 0.3 * inch))
 
-        # Page 2: Sign-off page with digital text and embedded approval stamp image
-        story.append(PageBreak())
-        story.append(Paragraph("<b>Section 2: Authorization and Compliance Sign-Off</b>", styles["Heading2"]))
-        story.append(Spacer(1, 0.15 * inch))
-        story.append(Paragraph(
-            "The signatures and verification stamps below confirm that the infrastructure components described in this "
-            "document have undergone rigorous testing in accordance with standard synthetic governance protocols.",
-            styles["Normal"]
-        ))
-        story.append(Spacer(1, 0.3 * inch))
+    rl_stamp = RLImage(stamp_buf, width=2.5 * inch, height=0.9 * inch)
+    story.append(rl_stamp)
+    story.append(Spacer(1, 0.2 * inch))
 
-        # Add image stamp
-        rl_stamp = RLImage(str(stamp_path), width=2.5 * inch, height=0.9 * inch)
-        story.append(rl_stamp)
-        story.append(Spacer(1, 0.2 * inch))
+    story.append(Paragraph("Authorized Auditor: Dr. Morgan Synthetic, Lead Quality Engineer", styles["Normal"]))
+    story.append(Paragraph("Verification Date: August 28, 2026", styles["Normal"]))
 
-        story.append(Paragraph("Authorized Auditor: Dr. Morgan Synthetic, Lead Quality Engineer", styles["Normal"]))
-        story.append(Paragraph("Verification Date: August 28, 2026", styles["Normal"]))
+    doc.build(story)
+    return output_path
 
-        doc.build(story)
-    finally:
-        if stamp_path.exists():
-            stamp_path.unlink()
+
+def _draw_comb_field(
+    draw: ImageDraw.ImageDraw,
+    label: str,
+    label_y: int,
+    box_top: int,
+    chars: list[str],
+    char_x_start: int,
+) -> None:
+    box_bot = box_top + 50
+    draw.text((60, label_y), label, fill=(50, 50, 50))
+    draw.rectangle([(60, box_top), (460, box_bot)], outline=(40, 40, 40), width=2)
+    for x in range(110, 460, 50):
+        draw.line([(x, box_top), (x, box_top + 14)], fill=(40, 40, 40), width=2)
+        draw.line([(x, box_bot - 14), (x, box_bot)], fill=(40, 40, 40), width=2)
+    for idx, char in enumerate(chars):
+        draw.text((char_x_start + idx * 50, box_top + 10), char, fill=(15, 25, 75))
+
 
 def create_handwritten_form(output_path: Path) -> Path:
     """Generate a realistic scanned intake form with comb boxes, tick marks, and baseline rules."""
@@ -267,35 +279,11 @@ def create_handwritten_form(output_path: Path) -> Path:
 
     # Outer form bounding box
     draw.rectangle([(40, 40), (560, 760)], outline=(40, 40, 40), width=2)
-    # Form title
     draw.text((60, 60), "PATIENT INTAKE FORM (SYNTHETIC)", fill=(20, 20, 20))
     draw.text((60, 85), "Document ID: MED-2026-FORM-08 | Classification: Synthetic", fill=(80, 80, 80))
 
-    # Comb box for Name
-    draw.text((60, 125), "PATIENT LAST NAME:", fill=(50, 50, 50))
-    box_top, box_bot = 145, 195
-    draw.rectangle([(60, box_top), (460, box_bot)], outline=(40, 40, 40), width=2)
-    # Vertical comb ticks every 50px
-    for x in range(110, 460, 50):
-        draw.line([(x, box_top), (x, box_top + 14)], fill=(40, 40, 40), width=2)
-        draw.line([(x, box_bot - 14), (x, box_bot)], fill=(40, 40, 40), width=2)
-
-    # Simulated handwriting inside comb cells (Smith)
-    name_letters = ["S", "M", "I", "T", "H"]
-    for idx, char in enumerate(name_letters):
-        draw.text((75 + idx * 50, 155), char, fill=(15, 25, 75))
-
-    # Comb box for ID Number
-    draw.text((60, 220), "ACCOUNT / RECORD ID:", fill=(50, 50, 50))
-    id_top, id_bot = 240, 290
-    draw.rectangle([(60, id_top), (460, id_bot)], outline=(40, 40, 40), width=2)
-    for x in range(110, 460, 50):
-        draw.line([(x, id_top), (x, id_top + 14)], fill=(40, 40, 40), width=2)
-        draw.line([(x, id_bot - 14), (x, id_bot)], fill=(40, 40, 40), width=2)
-
-    id_digits = ["1", "0", "4", "2", "6"]
-    for idx, char in enumerate(id_digits):
-        draw.text((78 + idx * 50, 250), char, fill=(15, 25, 75))
+    _draw_comb_field(draw, "PATIENT LAST NAME:", 125, 145, ["S", "M", "I", "T", "H"], 75)
+    _draw_comb_field(draw, "ACCOUNT / RECORD ID:", 220, 240, ["1", "0", "4", "2", "6"], 78)
 
     # Baseline ruled lines for reported symptoms
     draw.text((60, 320), "REPORTED SYMPTOMS (WRITE ON LINE):", fill=(50, 50, 50))

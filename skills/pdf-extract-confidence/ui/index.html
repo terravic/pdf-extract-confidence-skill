@@ -7,6 +7,11 @@
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+  <svg style="display: none;" aria-hidden="true">
+    <symbol id="icon-sparkle" viewBox="0 0 24 24">
+      <path d="M12 2v4m0 12v4M4.93 4.93l2.83 2.83m8.48 8.48l2.83 2.83M2 12h4m12 0h4M4.93 19.07l2.83-2.83m8.48-8.48l2.83-2.83"/>
+    </symbol>
+  </svg>
 
   <!-- Top App Header -->
   <header class="app-header">
@@ -20,7 +25,7 @@
 
     <div class="header-actions">
       <input type="file" id="fileInput" accept=".json" style="display: none;">
-      <button class="btn" onclick="document.getElementById('fileInput').click()">
+      <button class="btn" id="loadJsonBtn">
         Load JSON
       </button>
       <button class="btn" id="viewJsonBtn">
@@ -28,7 +33,7 @@
       </button>
       <button class="btn btn-ai-primary" id="btnAutoCorrectGemini" title="Run Agentic LLM Word Correction on Flagged Tokens">
         <svg class="ai-action-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M12 2v4m0 12v4M4.93 4.93l2.83 2.83m8.48 8.48l2.83 2.83M2 12h4m12 0h4M4.93 19.07l2.83-2.83m8.48-8.48l2.83-2.83"/>
+          <use href="#icon-sparkle"></use>
         </svg>
         <span>Auto-Correct with Gemini</span>
       </button>
@@ -259,7 +264,7 @@
             <button class="btn btn-sm" id="approveBtn">Approve</button>
             <button class="btn btn-ai-sm" id="btnAiSuggest" title="Ask Gemini to inspect and suggest correction for this word">
               <svg class="ai-action-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M12 2v4m0 12v4M4.93 4.93l2.83 2.83m8.48 8.48l2.83 2.83M2 12h4m12 0h4M4.93 19.07l2.83-2.83m8.48-8.48l2.83-2.83"/>
+                <use href="#icon-sparkle"></use>
               </svg>
               <span>AI Suggest</span>
             </button>
@@ -269,8 +274,8 @@
           <div class="ai-suggestion-box" id="inspAiSuggestionBox" style="display: none;">
             <div class="ai-suggestion-header">
               <span class="ai-suggestion-title">
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <path d="M12 2v4m0 12v4M4.93 4.93l2.83 2.83m8.48 8.48l2.83 2.83M2 12h4m12 0h4"/>
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <use href="#icon-sparkle"></use>
                 </svg>
                 Gemini Recommendation:
               </span>
@@ -354,8 +359,8 @@
             </p>
           </div>
           <button class="btn btn-ai-sm" id="btnRunAuditAi">
-            <svg class="ai-action-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M12 2v4m0 12v4M4.93 4.93l2.83 2.83m8.48 8.48l2.83 2.83M2 12h4m12 0h4"/>
+            <svg class="ai-action-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <use href="#icon-sparkle"></use>
             </svg>
             <span>Run Gemini Review</span>
           </button>

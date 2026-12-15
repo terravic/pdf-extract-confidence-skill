@@ -32,6 +32,83 @@ from PIL import Image
 logger = logging.getLogger("pdf_llm_corrector")
 
 _VALID_ACTIONS = frozenset({"correct", "approve", "uncertain"})
+_DEFAULT_VERDICT_BY_ACTION = {
+    "correct": "correct_handwriting",
+    "uncertain": "uncertain_illegible",
+    "approve": "approve_accurate",
+}
+_PURE_NOISE_TOKENS = frozenset({
+    ";", ",", ".", ":", "|", "©", "°", "__", "oo", "ae", "ee", "Oe",
+    "~-", "-", "]", "[", "•", "—", "_", "~~~",
+})
+_EXACT_OCR_CORRECTIONS: Dict[str, Tuple[str, str, str, Tuple[str, ...]]] = {
+    "CATECOAY:": ("CATEGORY", "OCR letter 'C' and 'A' corrected to 'G' and 'R'; trailing colon stripped.", "correct_form_artifact", ("outer_box_border",)),
+    "CATECOAY": ("CATEGORY", "OCR letter 'C' and 'A' corrected to 'G' and 'R' in header label.", "correct_form_artifact", ()),
+    "iOTICE": ("NOTICE", "OCR lowercase 'i' corrected to uppercase 'N' in title.", "correct_handwriting", ()),
+    "1OTICE": ("NOTICE", "OCR digit '1' corrected to uppercase 'N' in title.", "correct_handwriting", ()),
+    "iOTICE:": ("NOTICE", "OCR lowercase 'i' corrected to uppercase 'N'; trailing colon stripped.", "correct_form_artifact", ("outer_box_border",)),
+    "1OTICE:": ("NOTICE", "OCR digit '1' corrected to uppercase 'N'; trailing colon stripped.", "correct_form_artifact", ("outer_box_border",)),
+    "T0tal": ("Total", "OCR digit '0' corrected to letter 'o' in table label.", "correct_handwriting", ()),
+    "T0TAL": ("TOTAL", "OCR digit '0' corrected to letter 'O' in table label.", "correct_handwriting", ()),
+    "SUBT0TAL": ("SUBTOTAL", "OCR digit '0' corrected to letter 'O' in table label.", "correct_handwriting", ()),
+    "RECE1PT": ("RECEIPT", "OCR digit '1' corrected to letter 'I' in header.", "correct_handwriting", ()),
+    "BouIevard": ("Boulevard", "OCR uppercase 'I' corrected to lowercase 'l' in address.", "correct_handwriting", ()),
+    "BouIevard,": ("Boulevard", "OCR uppercase 'I' corrected to lowercase 'l'; trailing comma stripped.", "correct_form_artifact", ("outer_box_border",)),
+    "SECRFT": ("SECRET", "OCR letter 'F' corrected to 'E' in classification banner.", "correct_handwriting", ()),
+    "DOClJMENT": ("DOCUMENT", "OCR broken glyph 'lJ' corrected to 'U'.", "correct_handwriting", ()),
+    "DEPARTMEIIT": ("DEPARTMENT", "OCR broken glyph 'II' corrected to 'N'.", "correct_handwriting", ()),
+    "1-I1G": ("1-IG", "OCR digit 1 corrected to letter I in distribution code.", "correct_handwriting", ()),
+    "1-0oS": ("1-OS", "OCR digit 0 corrected to letter O in distribution code.", "correct_handwriting", ()),
+    "-~DDCI": ("1-DDCI", "OCR dash-tilde corrected to digit 1 in distribution code.", "correct_form_artifact", ()),
+}
+_LEADING_ARTIFACT_CHARS = ("-", ".", "~", "^", "•")
+_MERGED_PERIOD_RE = re.compile(r"[a-z]\.[a-z]")
+_UNMATCHED_BRACKET_RE = re.compile(r"[\)\]\}]+([,\.;:!\?]?)$")
+_NUMERIC_COMMA_RE = re.compile(r"^\d+,\d+$")
+_ILLEGIBLE_SCRIBBLE_RE = re.compile(r"^[^a-zA-Z0-9]{3,}$")
+
+
+def _is_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _resolve_optional_str(
+    value: Optional[str],
+    name: str,
+    env_vars: Tuple[str, ...],
+    default: Optional[str] = None,
+) -> Optional[str]:
+    """Resolve an explicit string argument or env var override, failing closed on empty values."""
+    if value is not None:
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError(f"{name} must not be empty")
+        return value.strip()
+    for env_var in env_vars:
+        if env_var in os.environ:
+            env_val = os.environ[env_var].strip()
+            if not env_val:
+                raise ValueError(f"{env_var} environment variable is set but empty")
+            return env_val
+    return default
+
+
+def _pil_to_jpeg_b64(img: Image.Image, quality: int = 90) -> str:
+    if img.mode not in ("RGB", "L"):
+        img = img.convert("RGB")
+    buf = io.BytesIO()
+    img.save(buf, format="JPEG", quality=quality)
+    return base64.b64encode(buf.getvalue()).decode("ascii")
+
+
+def _decode_data_uri_image(image_data_uri: str) -> Optional[Image.Image]:
+    if not image_data_uri:
+        return None
+    try:
+        raw_b64 = image_data_uri.split(",", 1)[1] if "," in image_data_uri else image_data_uri
+        return Image.open(io.BytesIO(base64.b64decode(raw_b64)))
+    except Exception as ex:
+        logger.debug("Could not decode page image data URI: %s", ex)
+        return None
 
 
 class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
@@ -105,9 +182,8 @@ class FormPatchPreprocessor:
     @staticmethod
     def binarize_otsu(arr: np.ndarray) -> Tuple[np.ndarray, int]:
         """Compute Otsu threshold with plateau resolution and return (is_ink_mask, threshold)."""
-        hist, _ = np.histogram(arr.ravel(), bins=256, range=(0, 256))
-        total = arr.size
-        p = hist / float(total)
+        hist = np.bincount(arr.ravel(), minlength=256)
+        p = hist / float(arr.size)
         omega = np.cumsum(p)
         mu = np.cumsum(p * np.arange(256))
         mu_t = mu[-1]
@@ -117,10 +193,31 @@ class FormPatchPreprocessor:
         else:
             sigma_b = np.zeros(256)
             sigma_b[valid] = ((mu_t * omega[valid] - mu[valid]) ** 2) / (omega[valid] * (1.0 - omega[valid]))
-            max_val = np.max(sigma_b)
-            candidates = np.where(sigma_b == max_val)[0]
+            candidates = np.where(sigma_b == np.max(sigma_b))[0]
             thresh = int(np.median(candidates)) if len(candidates) > 0 else 128
         return (arr < thresh), thresh
+
+    @staticmethod
+    def _suppress_edge_comb_ticks(
+        clean_view: np.ndarray,
+        ink_view: np.ndarray,
+        max_tick_len: int,
+        gap_offset: int,
+    ) -> bool:
+        """Erase narrow edge-anchored vertical comb ticks from a top-oriented 2D view."""
+        h = ink_view.shape[0]
+        win_h = min(h, max_tick_len + 1)
+        found = False
+        for x in np.flatnonzero(ink_view[0] & ink_view[1]):
+            col_win = ink_view[:win_h, x]
+            run_len = win_h if bool(np.all(col_win)) else int(np.argmin(col_win))
+            if 2 <= run_len <= max_tick_len:
+                gap_start = run_len + gap_offset
+                if not np.any(ink_view[gap_start:min(h, gap_start + 6), x]):
+                    clean_view[:run_len, x] = 255
+                    ink_view[:run_len, x] = False
+                    found = True
+        return found
 
     @staticmethod
     def suppress_form_artifacts(pil_img: Image.Image) -> Tuple[Image.Image, List[str]]:
@@ -128,91 +225,98 @@ class FormPatchPreprocessor:
         Detect and suppress outer box borders, baseline rules, and comb tick marks
         from a cropped PIL image patch. Returns the cleaned PIL Image and list of detected artifacts.
         """
-        gray = pil_img.convert("L")
-        arr = np.array(gray, dtype=np.uint8)
+        arr = np.array(pil_img.convert("L"), dtype=np.uint8)
         h, w = arr.shape
         if h < 4 or w < 4:
             return pil_img, []
 
         is_ink, _ = FormPatchPreprocessor.binarize_otsu(arr)
         clean_arr = arr.copy()
-        artifacts_found: List[str] = []
+        artifacts_found: set[str] = set()
 
-        # 1. Outer box border clipping: check boundary margins
+        # 1. Outer box border clipping across top, bottom, left, right margins
         margin_y = min(4, max(1, h // 8))
         margin_x = min(4, max(1, w // 8))
-
-        # Top border
-        if np.mean(is_ink[:margin_y, :]) > 0.40:
-            clean_arr[:margin_y, :] = 255
-            is_ink[:margin_y, :] = False
-            artifacts_found.append("outer_box_border")
-        # Bottom border
-        if np.mean(is_ink[-margin_y:, :]) > 0.40:
-            clean_arr[-margin_y:, :] = 255
-            is_ink[-margin_y:, :] = False
-            artifacts_found.append("outer_box_border")
-        # Left border
-        if np.mean(is_ink[:, :margin_x]) > 0.40:
-            clean_arr[:, :margin_x] = 255
-            is_ink[:, :margin_x] = False
-            artifacts_found.append("outer_box_border")
-        # Right border
-        if np.mean(is_ink[:, -margin_x:]) > 0.40:
-            clean_arr[:, -margin_x:] = 255
-            is_ink[:, -margin_x:] = False
-            artifacts_found.append("outer_box_border")
+        border_slices = (
+            (slice(None, margin_y), slice(None)),
+            (slice(-margin_y, None), slice(None)),
+            (slice(None), slice(None, margin_x)),
+            (slice(None), slice(-margin_x, None)),
+        )
+        for sy, sx in border_slices:
+            if np.mean(is_ink[sy, sx]) > 0.40:
+                clean_arr[sy, sx] = 255
+                is_ink[sy, sx] = False
+                artifacts_found.add("outer_box_border")
 
         # 2. Horizontal baseline detection (lines spanning > 50% of width)
         row_ink_count = np.sum(is_ink, axis=1)
-        for y in range(h):
-            if row_ink_count[y] > 0.50 * w:
-                artifacts_found.append("baseline_rule")
-                for x in range(w):
-                    # Preserve stroke if ink exists both above and below (vertical crossing stroke)
-                    above = (y > 1 and is_ink[y - 2, x]) or (y > 0 and is_ink[y - 1, x])
-                    below = (y < h - 2 and is_ink[y + 2, x]) or (y < h - 1 and is_ink[y + 1, x])
-                    if not (above and below):
-                        clean_arr[y, x] = 255
-                        is_ink[y, x] = False
+        for y in np.flatnonzero(row_ink_count > 0.50 * w):
+            artifacts_found.add("baseline_rule")
+            # Preserve pixels where ink exists both above and below (vertical crossing stroke)
+            above = np.zeros(w, dtype=bool)
+            if y > 0:
+                above |= is_ink[y - 1]
+            if y > 1:
+                above |= is_ink[y - 2]
+            below = np.zeros(w, dtype=bool)
+            if y < h - 1:
+                below |= is_ink[y + 1]
+            if y < h - 2:
+                below |= is_ink[y + 2]
+            erase = ~(above & below)
+            clean_arr[y, erase] = 255
+            is_ink[y, erase] = False
 
-        # 3. Comb ticks: narrow vertical segments (width 1-3px, height <= 35% h)
+        # 3. Comb ticks: narrow vertical segments (height 2..35% h) anchored at top/bottom edge
         max_tick_len = int(h * 0.35)
-        for x in range(w):
-            col = is_ink[:, x]
-            # Bottom comb tick anchored near bottom
-            if np.any(col[-max_tick_len:]):
-                run_len = 0
-                for y in range(h - 1, max(-1, h - max_tick_len - 2), -1):
-                    if is_ink[y, x]:
-                        run_len += 1
-                    else:
-                        break
-                if 2 <= run_len <= max_tick_len:
-                    gap_start = h - run_len - 1
-                    gap_empty = not np.any(is_ink[max(0, gap_start - 6):gap_start, x])
-                    if gap_empty:
-                        clean_arr[h - run_len:h, x] = 255
-                        is_ink[h - run_len:h, x] = False
-                        artifacts_found.append("comb_tick")
+        if max_tick_len >= 2:
+            if FormPatchPreprocessor._suppress_edge_comb_ticks(clean_arr[::-1], is_ink[::-1], max_tick_len, gap_offset=1):
+                artifacts_found.add("comb_tick")
+            if FormPatchPreprocessor._suppress_edge_comb_ticks(clean_arr, is_ink, max_tick_len, gap_offset=0):
+                artifacts_found.add("comb_tick")
 
-            # Top comb tick anchored near top
-            if np.any(col[:max_tick_len]):
-                run_len = 0
-                for y in range(0, min(h, max_tick_len + 1)):
-                    if is_ink[y, x]:
-                        run_len += 1
-                    else:
-                        break
-                if 2 <= run_len <= max_tick_len:
-                    gap_start = run_len
-                    gap_empty = not np.any(is_ink[gap_start:min(h, gap_start + 6), x])
-                    if gap_empty:
-                        clean_arr[:run_len, x] = 255
-                        is_ink[:run_len, x] = False
-                        artifacts_found.append("comb_tick")
+        return Image.fromarray(clean_arr), sorted(artifacts_found)
 
-        return Image.fromarray(clean_arr), sorted(list(set(artifacts_found)))
+    @classmethod
+    def crop_dual_patch_from_image(
+        cls,
+        pil_img: Image.Image,
+        bbox: Dict[str, float],
+        page_width: float,
+        page_height: float,
+        padding: float = 6.0,
+        enable_preprocessing: bool = True,
+        encode_b64: bool = True,
+    ) -> Tuple[Optional[str], Optional[str], List[str]]:
+        """Crop a word bounding box from an already-decoded PIL page image."""
+        if not pil_img or not bbox:
+            return None, None, []
+        try:
+            scale_x = pil_img.width / max(1.0, page_width)
+            scale_y = pil_img.height / max(1.0, page_height)
+
+            x0 = max(0, int((bbox.get("x0", 0) - padding) * scale_x))
+            top = max(0, int((bbox.get("top", 0) - padding) * scale_y))
+            x1 = min(pil_img.width, int((bbox.get("x1", page_width) + padding) * scale_x))
+            bottom = min(pil_img.height, int((bbox.get("bottom", page_height) + padding) * scale_y))
+
+            if x1 <= x0 or bottom <= top:
+                return None, None, []
+
+            raw_crop = pil_img.crop((x0, top, x1, bottom))
+            raw_crop_rgb = raw_crop.convert("RGB") if raw_crop.mode != "RGB" else raw_crop
+            raw_crop_b64 = _pil_to_jpeg_b64(raw_crop_rgb) if encode_b64 else None
+
+            if not enable_preprocessing:
+                return raw_crop_b64, raw_crop_b64, []
+
+            enhanced_crop, artifacts = cls.suppress_form_artifacts(raw_crop_rgb)
+            enhanced_crop_b64 = _pil_to_jpeg_b64(enhanced_crop) if encode_b64 else None
+            return raw_crop_b64, enhanced_crop_b64, artifacts
+        except Exception as ex:
+            logger.debug("Could not crop dual word image patches: %s", ex)
+            return None, None, []
 
     @classmethod
     def crop_dual_patch_b64(
@@ -230,46 +334,18 @@ class FormPatchPreprocessor:
         """
         if not image_data_uri or not bbox:
             return None, None, []
-        try:
-            if "," in image_data_uri:
-                raw_b64 = image_data_uri.split(",", 1)[1]
-            else:
-                raw_b64 = image_data_uri
-
-            img_bytes = base64.b64decode(raw_b64)
-            pil_img = Image.open(io.BytesIO(img_bytes))
-
-            scale_x = pil_img.width / max(1.0, page_width)
-            scale_y = pil_img.height / max(1.0, page_height)
-
-            x0 = max(0, int((bbox.get("x0", 0) - padding) * scale_x))
-            top = max(0, int((bbox.get("top", 0) - padding) * scale_y))
-            x1 = min(pil_img.width, int((bbox.get("x1", page_width) + padding) * scale_x))
-            bottom = min(pil_img.height, int((bbox.get("bottom", page_height) + padding) * scale_y))
-
-            if x1 <= x0 or bottom <= top:
-                return None, None, []
-
-            raw_crop = pil_img.crop((x0, top, x1, bottom))
-            raw_crop_rgb = raw_crop.convert("RGB") if raw_crop.mode != "RGB" else raw_crop
-            buf_raw = io.BytesIO()
-            raw_crop_rgb.save(buf_raw, format="JPEG", quality=90)
-            raw_crop_b64 = base64.b64encode(buf_raw.getvalue()).decode("ascii")
-
-            if not enable_preprocessing:
-                return raw_crop_b64, raw_crop_b64, []
-
-            enhanced_crop, artifacts = cls.suppress_form_artifacts(raw_crop_rgb)
-            if enhanced_crop.mode not in ("RGB", "L"):
-                enhanced_crop = enhanced_crop.convert("RGB")
-            buf_enh = io.BytesIO()
-            enhanced_crop.save(buf_enh, format="JPEG", quality=90)
-            enhanced_crop_b64 = base64.b64encode(buf_enh.getvalue()).decode("ascii")
-
-            return raw_crop_b64, enhanced_crop_b64, artifacts
-        except Exception as ex:
-            logger.debug("Could not crop dual word image patches: %s", ex)
+        pil_img = _decode_data_uri_image(image_data_uri)
+        if pil_img is None:
             return None, None, []
+        with pil_img:
+            return cls.crop_dual_patch_from_image(
+                pil_img,
+                bbox,
+                page_width,
+                page_height,
+                padding=padding,
+                enable_preprocessing=enable_preprocessing,
+            )
 
 
 class GeminiWordCorrector:
@@ -291,42 +367,21 @@ class GeminiWordCorrector:
         preprocess_patches: bool = True,
         adversarial_judge: bool = True,
     ):
-        if api_key is not None:
-            if not isinstance(api_key, str) or not api_key.strip():
-                raise ValueError("api_key must not be empty")
-            self.api_key: Optional[str] = api_key.strip()
-        elif "GEMINI_API_KEY" in os.environ:
-            env_key = os.environ["GEMINI_API_KEY"].strip()
-            if not env_key:
-                raise ValueError("GEMINI_API_KEY environment variable is set but empty")
-            self.api_key = env_key
-        elif "GOOGLE_API_KEY" in os.environ:
-            env_key = os.environ["GOOGLE_API_KEY"].strip()
-            if not env_key:
-                raise ValueError("GOOGLE_API_KEY environment variable is set but empty")
-            self.api_key = env_key
-        else:
-            self.api_key = None
+        self.api_key: Optional[str] = _resolve_optional_str(
+            api_key, "api_key", ("GEMINI_API_KEY", "GOOGLE_API_KEY"), default=None
+        )
+        self.model: str = _resolve_optional_str(
+            model, "model", ("GEMINI_MODEL",), default=self.DEFAULT_MODEL
+        ) or self.DEFAULT_MODEL
 
-        if model is not None:
-            if not isinstance(model, str) or not model.strip():
-                raise ValueError("model must not be empty")
-            self.model = model.strip()
-        elif "GEMINI_MODEL" in os.environ:
-            env_model = os.environ["GEMINI_MODEL"].strip()
-            if not env_model:
-                raise ValueError("GEMINI_MODEL environment variable is set but empty")
-            self.model = env_model
-        else:
-            self.model = self.DEFAULT_MODEL
-
-        if isinstance(thinking_budget, bool) or not isinstance(thinking_budget, int) or not (0 <= thinking_budget <= 8192):
+        if not _is_int(thinking_budget) or not (0 <= thinking_budget <= 8192):
             raise ValueError(f"thinking_budget must be an integer in [0, 8192], got {thinking_budget!r}")
 
         self.mock_mode = mock_mode
         self.thinking_budget = thinking_budget
         self.preprocess_patches = preprocess_patches
         self.adversarial_judge = adversarial_judge
+        self._http_opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirectHandler())
 
     def extract_line_context(
         self,
@@ -405,144 +460,102 @@ class GeminiWordCorrector:
         Returns: (action, suggested_word, reason, verdict, form_artifacts_detected)
         """
         ctx = context or ""
-        artifacts: List[str] = []
 
-        # 1. Comb box vertical divider ticks (e.g. '|Smith|', '|Smith', 'Smith|', '|1042')
-        comb_stripped = re.sub(r"^[\|\!]+", "", word)
-        comb_stripped = re.sub(r"[\|\!]+$", "", comb_stripped)
-        if (word.startswith("|") or word.endswith("|") or word.startswith("!") or word.endswith("!")) and len(comb_stripped) > 0:
-            artifacts.append("comb_tick")
-            return "correct", comb_stripped, f"Adversarial Judge: Stripped form comb box divider tick artifact '|' from '{word}'.", "correct_form_artifact", artifacts
+        # Comb box vertical divider ticks (e.g. '|Smith|', '|Smith', 'Smith|', '|1042')
+        comb_stripped = word.strip("|!")
+        if comb_stripped != word and comb_stripped:
+            return "correct", comb_stripped, f"Adversarial Judge: Stripped form comb box divider tick artifact '|' from '{word}'.", "correct_form_artifact", ["comb_tick"]
 
-        # 2. Outer box brackets or framing lines (e.g. '[104-10062-10073]', '[Smith]')
-        if word.startswith("[") and word.endswith("]") and len(word) > 2 and not ("(" in word or ")" in word):
-            artifacts.append("outer_box_border")
+        # Outer box brackets or framing lines (e.g. '[104-10062-10073]', '[Smith]')
+        if word.startswith("[") and word.endswith("]") and len(word) > 2 and "(" not in word and ")" not in word:
             clean_word = word[1:-1]
-            return "correct", clean_word, f"Adversarial Judge: Outer form box framing bracket removed from '{clean_word}'.", "correct_form_artifact", artifacts
+            return "correct", clean_word, f"Adversarial Judge: Outer form box framing bracket removed from '{clean_word}'.", "correct_form_artifact", ["outer_box_border"]
 
-        # 3. Horizontal baseline rules attached as leading/trailing underscores (e.g. 'Name_', '_Total', '__Total__')
-        if (word.startswith("_") or word.endswith("_")) and len(word.strip("_")) > 0:
-            artifacts.append("baseline_rule")
-            clean_word = word.strip("_")
-            return "correct", clean_word, f"Adversarial Judge: Underline form baseline rule stripped from '{word}'.", "correct_form_artifact", artifacts
+        # Horizontal baseline rules attached as leading/trailing underscores (e.g. 'Name_', '_Total')
+        underscore_stripped = word.strip("_")
+        if underscore_stripped != word and underscore_stripped:
+            return "correct", underscore_stripped, f"Adversarial Judge: Underline form baseline rule stripped from '{word}'.", "correct_form_artifact", ["baseline_rule"]
 
-        # 4. Pure noise and margin speck artifacts (isolated comb ticks or border fragments)
-        if word in [";", ",", ".", ":", "|", "©", "°", "__", "oo", "ae", "ee", "Oe", "~-", "-", "]", "[", "•", "—", "_", "~~~"]:
-            artifacts.append("reject_form_noise")
-            return "correct", "", f"Adversarial Judge: Isolated form border or scan speck artifact '{word}' purged.", "reject_form_noise", artifacts
+        # Pure noise and margin speck artifacts (isolated comb ticks or border fragments)
+        if word in _PURE_NOISE_TOKENS:
+            return "correct", "", f"Adversarial Judge: Isolated form border or scan speck artifact '{word}' purged.", "reject_form_noise", ["reject_form_noise"]
 
-        # 5. Exact/Substring dictionary rules for common OCR misrecognitions
-        exact_corrections = {
-            "CATECOAY:": ("CATEGORY", "OCR letter 'C' and 'A' corrected to 'G' and 'R'; trailing colon stripped.", "correct_form_artifact", ["outer_box_border"]),
-            "CATECOAY": ("CATEGORY", "OCR letter 'C' and 'A' corrected to 'G' and 'R' in header label.", "correct_form_artifact", []),
-            "iOTICE": ("NOTICE", "OCR lowercase 'i' corrected to uppercase 'N' in title.", "correct_handwriting", []),
-            "1OTICE": ("NOTICE", "OCR digit '1' corrected to uppercase 'N' in title.", "correct_handwriting", []),
-            "iOTICE:": ("NOTICE", "OCR lowercase 'i' corrected to uppercase 'N'; trailing colon stripped.", "correct_form_artifact", ["outer_box_border"]),
-            "1OTICE:": ("NOTICE", "OCR digit '1' corrected to uppercase 'N'; trailing colon stripped.", "correct_form_artifact", ["outer_box_border"]),
-            "T0tal": ("Total", "OCR digit '0' corrected to letter 'o' in table label.", "correct_handwriting", []),
-            "T0TAL": ("TOTAL", "OCR digit '0' corrected to letter 'O' in table label.", "correct_handwriting", []),
-            "SUBT0TAL": ("SUBTOTAL", "OCR digit '0' corrected to letter 'O' in table label.", "correct_handwriting", []),
-            "RECE1PT": ("RECEIPT", "OCR digit '1' corrected to letter 'I' in header.", "correct_handwriting", []),
-            "BouIevard": ("Boulevard", "OCR uppercase 'I' corrected to lowercase 'l' in address.", "correct_handwriting", []),
-            "BouIevard,": ("Boulevard", "OCR uppercase 'I' corrected to lowercase 'l'; trailing comma stripped.", "correct_form_artifact", ["outer_box_border"]),
-            "Boulevard,": ("Boulevard", "Trailing punctuation comma stripped from word token.", "correct_form_artifact", ["outer_box_border"]),
-            "Larry:": ("Larry", "OCR trailing colon artifact ':' removed from name.", "correct_form_artifact", ["outer_box_border"]),
-            "SECRFT": ("SECRET", "OCR letter 'F' corrected to 'E' in classification banner.", "correct_handwriting", []),
-            "DOClJMENT": ("DOCUMENT", "OCR broken glyph 'lJ' corrected to 'U'.", "correct_handwriting", []),
-            "DEPARTMEIIT": ("DEPARTMENT", "OCR broken glyph 'II' corrected to 'N'.", "correct_handwriting", []),
-            "1-I1G": ("1-IG", "OCR digit 1 corrected to letter I in distribution code.", "correct_handwriting", []),
-            "1-0oS": ("1-OS", "OCR digit 0 corrected to letter O in distribution code.", "correct_handwriting", []),
-            "-~DDCI": ("1-DDCI", "OCR dash-tilde corrected to digit 1 in distribution code.", "correct_form_artifact", []),
-        }
+        # Exact dictionary rules for common OCR misrecognitions
+        exact = _EXACT_OCR_CORRECTIONS.get(word)
+        if exact is not None:
+            sug, rsn, verd, arts = exact
+            return "correct", sug, rsn, verd, list(arts)
 
-        if word in exact_corrections:
-            sug, rsn, verd, arts = exact_corrections[word]
-            return "correct", sug, rsn, verd, arts
-
-        # 6. Document ID header corruption (e.g. '[ro4-t0062-10073' -> '104-10062-10073')
+        # Document ID header corruption (e.g. '[ro4-t0062-10073' -> '104-10062-10073')
         if "0062-10073" in word:
             return "correct", "104-10062-10073", "OCR document ID header normalized to 104-10062-10073.", "correct_handwriting", ["outer_box_border"]
 
-        # 7. Merged words in common phrasing (e.g. 'Asa result' -> 'As a')
+        # Merged words and contextual single-character OCR confusions
         if word == "Asa" and "result" in ctx:
             return "correct", "As a", "Merged OCR token 'Asa' split to 'As a'.", "correct_handwriting", []
-
-        # 8. Single-character OCR word confusions (e.g. 'ot' -> 'of')
         if word == "ot" and ("Agency" in ctx or "out" in ctx or "part" in ctx):
             return "correct", "of", "OCR letter 't' corrected to 'f'.", "correct_handwriting", []
-
-        # 9. Digit '0' inside uppercase word or letter 'O' inside numeric sequence
         if "2O26" in word:
             return "correct", word.replace("2O26", "2026"), "OCR letter 'O' replaced with digit '0' in year code.", "correct_handwriting", []
 
-        # 10. Trailing colon on word
-        if word.endswith(":") and len(word) > 1 and word not in ["http:", "https:"]:
-            artifacts.append("outer_box_border")
-            return "correct", word[:-1], f"OCR trailing colon artifact ':' removed from '{word}'.", "correct_form_artifact", artifacts
+        # Trailing colon on word (preserve URL schemes)
+        if word.endswith(":") and len(word) > 1 and word not in ("http:", "https:"):
+            return "correct", word[:-1], f"OCR trailing colon artifact ':' removed from '{word}'.", "correct_form_artifact", ["outer_box_border"]
 
-        # 11. Stray quotes, backticks, or curly ticks on token edges
-        cleaned_ticks = re.sub(r"^[‘\'\"\`]+", "", word)
-        cleaned_ticks = re.sub(r"[’\'\"\`]+$", "", cleaned_ticks)
-        if cleaned_ticks != word and len(cleaned_ticks) > 0 and not (word.startswith("(") and word.endswith(")")):
-            artifacts.append("outer_box_border")
-            return "correct", cleaned_ticks, f"Stray quote/tick artifact removed from '{word}'.", "correct_form_artifact", artifacts
+        # Stray quotes, backticks, or curly ticks on token edges
+        cleaned_ticks = word.lstrip("‘'\"`").rstrip("’'\"`")
+        if cleaned_ticks != word and cleaned_ticks and not (word.startswith("(") and word.endswith(")")):
+            return "correct", cleaned_ticks, f"Stray quote/tick artifact removed from '{word}'.", "correct_form_artifact", ["outer_box_border"]
 
-        # 12. Leading stray dashes or dots (preserve negative numbers like '-50' or '-3.14')
-        if word.startswith(("-", ".", "~", "^", "|", "•")) and len(word) > 1 and word[1].isalnum() and not re.match(r"^-\d", word):
-            artifacts.append("comb_tick")
-            return "correct", word.lstrip("-.~^|•"), f"Leading scan artifact removed from '{word}'.", "correct_form_artifact", artifacts
+        # Leading stray dashes or dots (preserve negative numbers like '-50' or '-3.14')
+        if word.startswith(_LEADING_ARTIFACT_CHARS) and len(word) > 1 and word[1].isalnum() and not (word[0] == "-" and word[1].isdigit()):
+            return "correct", word.lstrip("-.~^•"), f"Leading scan artifact removed from '{word}'.", "correct_form_artifact", ["comb_tick"]
 
-        # 13. Merged periods inside lowercase words (preserve emails and URLs/domains)
-        if re.search(r"[a-z]\.[a-z]", word) and "@" not in word and not word.lower().startswith(("http://", "https://", "www.")):
+        # Merged periods inside lowercase words (preserve emails and URLs/domains)
+        if _MERGED_PERIOD_RE.search(word) and "@" not in word and not word.lower().startswith(("http://", "https://", "www.")):
             return "correct", word.replace(".", " "), f"Merged period in '{word}' separated into distinct words.", "correct_handwriting", []
 
-        # 14. Trailing exclamation on numeric years
-        if re.match(r"^\d{4}!$", word):
-            return "correct", word[:-1], f"Stray exclamation mark on year trimmed from '{word}'.", "correct_form_artifact", []
+        # Unmatched stray closing parentheses or brackets
+        is_balanced = (word.startswith("(") and word.endswith(")")) or (word.startswith("[") and word.endswith("]"))
+        if not is_balanced and word.endswith((")", "),", ").", "]")) and "(" not in ctx and "[" not in ctx:
+            cleaned_punct = _UNMATCHED_BRACKET_RE.sub("", word)
+            if cleaned_punct != word and cleaned_punct:
+                return "correct", cleaned_punct, f"Unmatched closing bracket artifact removed from '{word}'.", "correct_form_artifact", ["outer_box_border"]
 
-        # 15. Unmatched stray closing parentheses or brackets
-        if not (word.startswith("(") and word.endswith(")")) and not (word.startswith("[") and word.endswith("]")):
-            if (word.endswith(")") or word.endswith("),") or word.endswith(").") or word.endswith("]") or word.endswith("]!")) and "(" not in ctx and "[" not in ctx:
-                cleaned_punct = re.sub(r"[\)\]\}]+([,\.;:!\?]?)$", "", word)
-                if cleaned_punct != word and len(cleaned_punct) > 0:
-                    artifacts.append("outer_box_border")
-                    return "correct", cleaned_punct, f"Unmatched closing bracket artifact removed from '{word}'.", "correct_form_artifact", artifacts
+        # Trailing comma on standalone words
+        if word.endswith(",") and len(word) > 1 and not _NUMERIC_COMMA_RE.match(word):
+            return "correct", word[:-1], f"Trailing punctuation comma stripped from '{word}'.", "correct_form_artifact", ["outer_box_border"]
 
-        # 16. Trailing comma on standalone words
-        if word.endswith(",") and len(word) > 1 and not re.match(r"^\d+,\d+$", word):
-            artifacts.append("outer_box_border")
-            return "correct", word[:-1], f"Trailing punctuation comma stripped from '{word}'.", "correct_form_artifact", artifacts
-
-        # 17. Check legitimate domain words and formatting
-        if word.startswith("***") or word.startswith("---") or word.startswith("==="):
+        # Legitimate domain tokens and formatting
+        if word.startswith(("***", "---", "===")):
             return "approve", word, "Valid decorative receipt boundary delimiter line.", "approve_accurate", []
-
-        if word in ["APPROVED", "Suite"] or word.startswith("TXN-"):
+        if word in ("APPROVED", "Suite") or word.startswith("TXN-"):
             return "approve", word, "Legitimate status or address token verified within context.", "approve_accurate", []
-
-        if (word.startswith("(") and word.endswith(")")) or (word.startswith("[") and word.endswith("]")):
+        if is_balanced:
             return "approve", word, "Balanced parenthetical specification approved as-is.", "approve_accurate", []
 
-        # 18. Truly illegible scribble or extreme noise
-        if re.match(r"^[^a-zA-Z0-9]{3,}$", word):
+        # Truly illegible scribble or extreme noise
+        if _ILLEGIBLE_SCRIBBLE_RE.match(word):
             return "uncertain", word, "Indecipherable ink scribble flagged for human verification.", "uncertain_illegible", ["image_noise"]
 
         return "approve", word, "Adversarial Judge: Confirmed valid token spelling corroborated by image strokes.", "approve_accurate", []
 
-    def _open_request(self, req: urllib.request.Request, timeout: int = 45):
-        """Execute HTTP request without following redirects or ambient proxies."""
-        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirectHandler())
-        return opener.open(req, timeout=timeout)
-
-    def _call_gemini_api(self, prompt_or_parts: Any) -> List[Dict[str, Any]]:
-        """Send a generateContent request to Gemini 3.8 Flash REST API with thinking budget support."""
-        if self.mock_mode:
-            return []
+    def _require_api_key(self) -> None:
         if not self.api_key:
             raise ValueError(
                 "Gemini API key is required when mock_mode=False. "
                 "Provide api_key, set GEMINI_API_KEY, or enable mock_mode=True."
             )
+
+    def _open_request(self, req: urllib.request.Request, timeout: int = 45):
+        """Execute HTTP request without following redirects or ambient proxies."""
+        return self._http_opener.open(req, timeout=timeout)
+
+    def _call_gemini_api(self, prompt_or_parts: Any) -> List[Dict[str, Any]]:
+        """Send a generateContent request to Gemini 3.8 Flash REST API with thinking budget support."""
+        if self.mock_mode:
+            return []
+        self._require_api_key()
 
         if isinstance(prompt_or_parts, str):
             parts = [{"text": prompt_or_parts}]
@@ -614,6 +627,82 @@ class GeminiWordCorrector:
             logger.error("Error communicating with Gemini API: %s", ex)
             raise
 
+    def _collect_review_items(
+        self,
+        extraction_dict: Dict[str, Any],
+        thresh: float,
+    ) -> Tuple[List[Dict[str, Any]], List[Tuple[int, int]]]:
+        items_to_review: List[Dict[str, Any]] = []
+        item_mapping: List[Tuple[int, int]] = []
+        need_crop = (not self.mock_mode) or self.preprocess_patches
+        encode_b64 = not self.mock_mode
+
+        for p_idx, page in enumerate(extraction_dict.get("pages", [])):
+            words = page.get("words", [])
+            page_img_uri = page.get("image_data") if need_crop else None
+            p_width = page.get("width", 612.0)
+            p_height = page.get("height", 792.0)
+            decoded_page_img: Optional[Image.Image] = None
+            attempted_decode = False
+
+            try:
+                for w_idx, w in enumerate(words):
+                    conf = w.get("confidence", 1.0)
+                    if conf >= thresh or w.get("human_corrected") or w.get("llm_corrected"):
+                        continue
+
+                    crop_b64 = None
+                    enhanced_b64 = None
+                    detected_artifacts: List[str] = []
+
+                    if page_img_uri and "bbox" in w:
+                        if not attempted_decode:
+                            decoded_page_img = _decode_data_uri_image(page_img_uri)
+                            attempted_decode = True
+                        if decoded_page_img is not None:
+                            crop_b64, enhanced_b64, detected_artifacts = FormPatchPreprocessor.crop_dual_patch_from_image(
+                                decoded_page_img,
+                                w["bbox"],
+                                p_width,
+                                p_height,
+                                padding=6.0,
+                                enable_preprocessing=self.preprocess_patches,
+                                encode_b64=encode_b64,
+                            )
+
+                    items_to_review.append({
+                        "index": len(items_to_review),
+                        "original_word": w.get("word", ""),
+                        "confidence": conf,
+                        "source": w.get("source", "ocr"),
+                        "page": page.get("page_number", p_idx + 1),
+                        "surrounding_context": self.extract_line_context(words, w_idx),
+                        "crop_image": crop_b64,
+                        "enhanced_image": enhanced_b64,
+                        "detected_artifacts": detected_artifacts,
+                    })
+                    item_mapping.append((p_idx, w_idx))
+            finally:
+                if decoded_page_img is not None:
+                    decoded_page_img.close()
+
+        return items_to_review, item_mapping
+
+    def _build_multimodal_parts(self, items_to_review: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        parts: List[Dict[str, Any]] = [{"text": self.generate_correction_prompt(items_to_review)}]
+        for item in items_to_review:
+            idx = item["index"]
+            orig = item["original_word"]
+            crop_img = item.get("crop_image")
+            enh_img = item.get("enhanced_image")
+            if crop_img:
+                parts.append({"text": f"[Item {idx} View A (Raw Sub-Image) for \"{orig}\"]:"})
+                parts.append({"inline_data": {"mime_type": "image/jpeg", "data": crop_img}})
+            if enh_img and enh_img != crop_img:
+                parts.append({"text": f"[Item {idx} View B (Form-Stripped Enhanced Sub-Image: Borders & Ticks Suppressed) for \"{orig}\"]:"})
+                parts.append({"inline_data": {"mime_type": "image/jpeg", "data": enh_img}})
+        return parts
+
     def correct_low_confidence_tokens(
         self,
         extraction_dict: Dict[str, Any],
@@ -626,66 +715,22 @@ class GeminiWordCorrector:
         """
         if not isinstance(extraction_dict, dict):
             raise ValueError("extraction_dict must be a JSON object")
-        if not self.mock_mode and not self.api_key:
-            raise ValueError(
-                "Gemini API key is required when mock_mode=False. "
-                "Provide api_key, set GEMINI_API_KEY, or enable mock_mode=True."
-            )
+        if not self.mock_mode:
+            self._require_api_key()
 
         thresh = threshold if threshold is not None else extraction_dict.get("metadata", {}).get("low_confidence_threshold", 0.85)
-        pages = extraction_dict.get("pages", [])
-
-        items_to_review: List[Dict[str, Any]] = []
-        item_mapping: List[Tuple[int, int]] = []
-
-        for p_idx, page in enumerate(pages):
-            words = page.get("words", [])
-            page_img_uri = page.get("image_data")
-            p_width = page.get("width", 612.0)
-            p_height = page.get("height", 792.0)
-
-            for w_idx, w in enumerate(words):
-                conf = w.get("confidence", 1.0)
-                if conf < thresh and not w.get("human_corrected") and not w.get("llm_corrected"):
-                    ctx = self.extract_line_context(words, w_idx)
-                    crop_b64 = None
-                    enhanced_b64 = None
-                    detected_artifacts: List[str] = []
-
-                    if page_img_uri and "bbox" in w:
-                        crop_b64, enhanced_b64, detected_artifacts = FormPatchPreprocessor.crop_dual_patch_b64(
-                            page_img_uri,
-                            w["bbox"],
-                            p_width,
-                            p_height,
-                            padding=6.0,
-                            enable_preprocessing=self.preprocess_patches,
-                        )
-
-                    items_to_review.append({
-                        "index": len(items_to_review),
-                        "original_word": w.get("word", ""),
-                        "confidence": conf,
-                        "source": w.get("source", "ocr"),
-                        "page": page.get("page_number", p_idx + 1),
-                        "surrounding_context": ctx,
-                        "crop_image": crop_b64,
-                        "enhanced_image": enhanced_b64,
-                        "detected_artifacts": detected_artifacts,
-                    })
-                    item_mapping.append((p_idx, w_idx))
-
+        items_to_review, item_mapping = self._collect_review_items(extraction_dict, thresh)
         if not items_to_review:
             return []
 
-        # Explicit offline mock mode
         if self.mock_mode:
             results = []
             for item in items_to_review:
                 word = item["original_word"]
-                ctx = item.get("surrounding_context", "")
-                action, suggested, reason, verdict, artifacts = self._apply_heuristic_ocr_fix(word, ctx)
-                combined_artifacts = sorted(list(set(artifacts + item.get("detected_artifacts", []))))
+                action, suggested, reason, verdict, artifacts = self._apply_heuristic_ocr_fix(
+                    word, item.get("surrounding_context", "")
+                )
+                combined_artifacts = sorted(set(artifacts) | set(item.get("detected_artifacts", [])))
                 results.append({
                     "index": item["index"],
                     "original_word": word,
@@ -697,30 +742,7 @@ class GeminiWordCorrector:
                 })
             return self._enrich_suggestions(results, items_to_review, item_mapping)
 
-        # Call live multimodal Gemini 3.8 Flash model with dual-view sub-images
-        prompt = self.generate_correction_prompt(items_to_review)
-        multimodal_parts: List[Dict[str, Any]] = [{"text": prompt}]
-        for item in items_to_review:
-            idx = item["index"]
-            orig = item["original_word"]
-            if item.get("crop_image"):
-                multimodal_parts.append({"text": f"[Item {idx} View A (Raw Sub-Image) for \"{orig}\"]:"})
-                multimodal_parts.append({
-                    "inline_data": {
-                        "mime_type": "image/jpeg",
-                        "data": item["crop_image"],
-                    }
-                })
-            if item.get("enhanced_image") and item.get("enhanced_image") != item.get("crop_image"):
-                multimodal_parts.append({"text": f"[Item {idx} View B (Form-Stripped Enhanced Sub-Image: Borders & Ticks Suppressed) for \"{orig}\"]:"})
-                multimodal_parts.append({
-                    "inline_data": {
-                        "mime_type": "image/jpeg",
-                        "data": item["enhanced_image"],
-                    }
-                })
-
-        raw_results = self._call_gemini_api(multimodal_parts)
+        raw_results = self._call_gemini_api(self._build_multimodal_parts(items_to_review))
         return self._enrich_suggestions(raw_results, items_to_review, item_mapping)
 
     def _enrich_suggestions(
@@ -737,7 +759,7 @@ class GeminiWordCorrector:
         indexed_responses = {
             r.get("index"): r
             for r in raw_results
-            if isinstance(r, dict) and isinstance(r.get("index"), int) and not isinstance(r.get("index"), bool)
+            if isinstance(r, dict) and _is_int(r.get("index"))
         }
 
         for i, item in enumerate(items_to_review):
@@ -754,7 +776,7 @@ class GeminiWordCorrector:
                 if isinstance(raw_verdict, str) and raw_verdict.strip():
                     verdict = raw_verdict
                 else:
-                    verdict = "correct_handwriting" if action == "correct" else ("uncertain_illegible" if action == "uncertain" else "approve_accurate")
+                    verdict = _DEFAULT_VERDICT_BY_ACTION.get(action, "approve_accurate")
                 raw_artifacts = resp.get("form_artifacts_detected", item.get("detected_artifacts", []))
                 artifacts = [a for a in raw_artifacts if isinstance(a, str)] if isinstance(raw_artifacts, list) else []
             else:
@@ -781,6 +803,102 @@ class GeminiWordCorrector:
             enriched.append(entry)
         return enriched
 
+    @staticmethod
+    def _normalize_suggestion(s: Any) -> Optional[Tuple[Dict[str, Any], int, int, Optional[str]]]:
+        """Validate a raw suggestion once and return (schema_item, page_index, word_index, raw_suggested_str)."""
+        if not isinstance(s, dict):
+            return None
+        page_num = s.get("page")
+        word_idx = s.get("word_index")
+        if not _is_int(page_num) or page_num < 1 or not _is_int(word_idx) or word_idx < 0:
+            return None
+
+        raw_p_idx = s.get("page_index")
+        p_idx = raw_p_idx if (_is_int(raw_p_idx) and raw_p_idx >= 0) else (page_num - 1)
+        action = s.get("action") if s.get("action") in _VALID_ACTIONS else "uncertain"
+        raw_suggested = s.get("suggested_word")
+
+        clean_item: Dict[str, Any] = {
+            "page": page_num,
+            "word_index": word_idx,
+            "original_word": str(s.get("original_word", "")),
+            "suggested_word": str(s.get("suggested_word", "")),
+            "action": action,
+            "reason": str(s.get("reason", "")),
+        }
+        if "confidence" in s and isinstance(s["confidence"], (int, float)) and not isinstance(s["confidence"], bool):
+            clean_item["confidence"] = s["confidence"]
+        if "verdict" in s and isinstance(s["verdict"], str):
+            clean_item["verdict"] = s["verdict"]
+        if "form_artifacts_detected" in s and isinstance(s["form_artifacts_detected"], list):
+            clean_item["form_artifacts_detected"] = [a for a in s["form_artifacts_detected"] if isinstance(a, str)]
+
+        return clean_item, p_idx, word_idx, (raw_suggested if isinstance(raw_suggested, str) else None)
+
+    def _recompute_extraction_metrics(self, extraction_dict: Dict[str, Any]) -> None:
+        """Prune purged noise words and recompute page/document metrics in a single pass."""
+        pages = extraction_dict.get("pages", [])
+        meta = extraction_dict.setdefault("metadata", {})
+        thresh = meta.get("low_confidence_threshold", 0.85)
+
+        purged_corrected_count = 0
+        retained_llm_corrected = 0
+        retained_llm_approved = 0
+        total_words = 0
+        sum_conf = 0.0
+        min_conf = 1.0
+        low_list: List[Dict[str, Any]] = []
+        non_empty_page_texts: List[str] = []
+
+        for p in pages:
+            kept_words: List[Dict[str, Any]] = []
+            page_sum_conf = 0.0
+            page_num = p["page_number"]
+
+            for w in p.get("words", []):
+                if not w.get("word", "").strip():
+                    if w.get("llm_corrected"):
+                        purged_corrected_count += 1
+                    continue
+                kept_words.append(w)
+                conf = w["confidence"]
+                page_sum_conf += conf
+                sum_conf += conf
+                total_words += 1
+                if conf < min_conf:
+                    min_conf = conf
+                if w.get("llm_corrected"):
+                    retained_llm_corrected += 1
+                if w.get("llm_approved"):
+                    retained_llm_approved += 1
+                if conf < thresh:
+                    low_list.append({
+                        "word": w["word"],
+                        "confidence": conf,
+                        "page": page_num,
+                        "source": w["source"],
+                        "bbox": w["bbox"],
+                        "reason": "ocr_uncertainty" if w["source"] == "ocr" else "encoding_anomaly",
+                    })
+
+            p["words"] = kept_words
+            p["word_count"] = len(kept_words)
+            p["text"] = " ".join(w["word"] for w in kept_words)
+            p["mean_confidence"] = round(page_sum_conf / len(kept_words), 4) if kept_words else 1.0
+            if p["text"].strip():
+                non_empty_page_texts.append(p["text"])
+
+        extraction_dict["full_text"] = "\n\n".join(non_empty_page_texts)
+        meta["total_words"] = total_words
+        meta["low_confidence_count"] = len(low_list)
+        meta["llm_corrections_count"] = retained_llm_corrected + purged_corrected_count
+        meta["llm_approved_count"] = retained_llm_approved
+        meta["llm_model"] = self.model
+        meta["thinking_budget"] = self.thinking_budget
+        meta["mean_confidence"] = round(sum_conf / total_words, 4) if total_words else 1.0
+        meta["min_confidence"] = round(min_conf, 4) if total_words else 1.0
+        extraction_dict["low_confidence_words"] = low_list
+
     def apply_suggestions(
         self,
         extraction_dict: Dict[str, Any],
@@ -789,135 +907,38 @@ class GeminiWordCorrector:
     ) -> Dict[str, Any]:
         """
         Attach or apply LLM suggestions to the extraction data structure.
-        If auto_apply_all is True (Option B), updates word tokens, plain text, and metrics.
+        If auto_apply_all is True (direct auto-apply), updates word tokens, plain text, and metrics.
         """
+        validated = [norm for s in suggestions if (norm := self._normalize_suggestion(s)) is not None]
+        extraction_dict["llm_suggestions"] = [item for item, _, _, _ in validated]
+
+        if not auto_apply_all:
+            return extraction_dict
+
         pages = extraction_dict.get("pages", [])
-
-        clean_suggestions = []
-        for s in suggestions:
-            if not isinstance(s, dict):
+        for clean_item, p_idx, w_idx, suggested in validated:
+            if suggested is None or not (0 <= p_idx < len(pages)):
                 continue
-            page_num = s.get("page")
-            word_idx = s.get("word_index")
-            if isinstance(page_num, bool) or not isinstance(page_num, int) or page_num < 1:
+            page_words = pages[p_idx].get("words", [])
+            if not (0 <= w_idx < len(page_words)):
                 continue
-            if isinstance(word_idx, bool) or not isinstance(word_idx, int) or word_idx < 0:
-                continue
-            action = s.get("action") if s.get("action") in _VALID_ACTIONS else "uncertain"
-            clean_item: Dict[str, Any] = {
-                "page": page_num,
-                "word_index": word_idx,
-                "original_word": str(s.get("original_word", "")),
-                "suggested_word": str(s.get("suggested_word", "")),
-                "action": action,
-                "reason": str(s.get("reason", "")),
-            }
-            if "confidence" in s and isinstance(s["confidence"], (int, float)) and not isinstance(s["confidence"], bool):
-                clean_item["confidence"] = s["confidence"]
-            if "verdict" in s and isinstance(s["verdict"], str):
-                clean_item["verdict"] = s["verdict"]
-            if "form_artifacts_detected" in s and isinstance(s["form_artifacts_detected"], list):
-                clean_item["form_artifacts_detected"] = [a for a in s["form_artifacts_detected"] if isinstance(a, str)]
-            clean_suggestions.append(clean_item)
-        extraction_dict["llm_suggestions"] = clean_suggestions
 
-        if auto_apply_all:
-            purged_corrected_count = 0
-            for s in suggestions:
-                if not isinstance(s, dict):
-                    continue
-                p_idx = s.get("page_index")
-                if p_idx is None:
-                    page_num = s.get("page")
-                    if isinstance(page_num, bool) or not isinstance(page_num, int):
-                        continue
-                    p_idx = page_num - 1
-                w_idx = s.get("word_index")
-                if (
-                    isinstance(p_idx, bool)
-                    or not isinstance(p_idx, int)
-                    or isinstance(w_idx, bool)
-                    or not isinstance(w_idx, int)
-                    or not (0 <= p_idx < len(pages))
-                ):
-                    continue
-                page_words = pages[p_idx].get("words", [])
-                if not (0 <= w_idx < len(page_words)):
-                    continue
+            w = page_words[w_idx]
+            w.setdefault("original_word", w["word"])
+            w["suggested_word"] = suggested
+            w["correction_source"] = self.model
+            w["correction_reason"] = clean_item["reason"]
 
-                action = s.get("action") if s.get("action") in _VALID_ACTIONS else "uncertain"
-                suggested = s.get("suggested_word")
-                if not isinstance(suggested, str):
-                    continue
+            action = clean_item["action"]
+            if action == "correct" and suggested != w["word"]:
+                w["word"] = suggested
+                w["confidence"] = 1.0
+                w["llm_corrected"] = True
+            elif action == "approve":
+                w["confidence"] = 1.0
+                w["llm_approved"] = True
 
-                w = page_words[w_idx]
-                w.setdefault("original_word", w["word"])
-                w["suggested_word"] = suggested
-                w["correction_source"] = self.model
-                w["correction_reason"] = str(s.get("reason", ""))
-
-                if action == "correct" and suggested != w["word"]:
-                    w["word"] = suggested
-                    w["confidence"] = 1.0
-                    w["llm_corrected"] = True
-                elif action == "approve":
-                    w["confidence"] = 1.0
-                    w["llm_approved"] = True
-
-            for p in pages:
-                kept_words = []
-                for w in p.get("words", []):
-                    if w.get("word", "").strip():
-                        kept_words.append(w)
-                    elif w.get("llm_corrected"):
-                        purged_corrected_count += 1
-                p["words"] = kept_words
-                p["word_count"] = len(kept_words)
-                p["text"] = " ".join(w["word"] for w in kept_words)
-                if kept_words:
-                    p["mean_confidence"] = round(sum(w["confidence"] for w in kept_words) / len(kept_words), 4)
-                else:
-                    p["mean_confidence"] = 1.0
-
-            extraction_dict["full_text"] = "\n\n".join(p["text"] for p in pages if p["text"].strip())
-
-            meta = extraction_dict.setdefault("metadata", {})
-            thresh = meta.get("low_confidence_threshold", 0.85)
-            all_words = []
-            low_list = []
-            retained_llm_corrected = 0
-            retained_llm_approved = 0
-            for p in pages:
-                for w in p["words"]:
-                    all_words.append(w)
-                    if w.get("llm_corrected"):
-                        retained_llm_corrected += 1
-                    if w.get("llm_approved"):
-                        retained_llm_approved += 1
-                    if w["confidence"] < thresh:
-                        low_list.append({
-                            "word": w["word"],
-                            "confidence": w["confidence"],
-                            "page": p["page_number"],
-                            "source": w["source"],
-                            "bbox": w["bbox"],
-                            "reason": "ocr_uncertainty" if w["source"] == "ocr" else "encoding_anomaly",
-                        })
-
-            meta["total_words"] = len(all_words)
-            meta["low_confidence_count"] = len(low_list)
-            meta["llm_corrections_count"] = retained_llm_corrected + purged_corrected_count
-            meta["llm_approved_count"] = retained_llm_approved
-            meta["llm_model"] = self.model
-            meta["thinking_budget"] = self.thinking_budget
-            if all_words:
-                meta["mean_confidence"] = round(sum(w["confidence"] for w in all_words) / len(all_words), 4)
-                meta["min_confidence"] = round(min(w["confidence"] for w in all_words), 4)
-            else:
-                meta["mean_confidence"] = 1.0
-                meta["min_confidence"] = 1.0
-            extraction_dict["low_confidence_words"] = low_list
-
+        self._recompute_extraction_metrics(extraction_dict)
         return extraction_dict
 
 
@@ -936,12 +957,13 @@ def main() -> int:
 
     if not args.input.strip():
         parser.error("--input must not be empty")
-    if args.output is not None and not args.output.strip():
-        parser.error("--output must not be empty")
-    if args.model is not None and not args.model.strip():
-        parser.error("--model must not be empty")
-    if args.api_key is not None and not args.api_key.strip():
-        parser.error("--api-key must not be empty")
+    for flag, val in (
+        ("--output", args.output),
+        ("--model", args.model),
+        ("--api-key", args.api_key),
+    ):
+        if val is not None and not val.strip():
+            parser.error(f"{flag} must not be empty")
     if not (0 <= args.thinking_budget <= 8192):
         parser.error(f"--thinking-budget must be in range [0, 8192], got {args.thinking_budget}")
 

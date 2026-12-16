@@ -5,6 +5,7 @@ Compatible with standard library unittest and pytest test runners.
 
 from __future__ import annotations
 
+from html.parser import HTMLParser
 import io
 import json
 import os
@@ -47,6 +48,90 @@ def _clean_env(extra: dict | None = None) -> dict:
     if extra:
         env.update(extra)
     return env
+
+
+_BARE_DATA_THEME_CSS_RE = re.compile(r'(?:^|[,}\s])\[data-theme="(?:dark|light)"\]', flags=re.MULTILINE)
+
+
+class _DashboardStructureParser(HTMLParser):
+    """Lightweight stdlib HTML parser for verifying theme selector and header contracts."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.in_head = False
+        self.in_header = False
+        self.in_style = False
+        self.in_script = False
+        self.selector_depth = 0
+        self.svg_depth = 0
+        self.current_button_id: str | None = None
+
+        self.head_scripts: list[str] = []
+        self.style_blocks: list[str] = []
+        self.header_text_parts: list[str] = []
+        self.selector_attrs: dict[str, str | None] | None = None
+        self.selector_has_onclick = False
+        self.selector_visible_text_parts: list[str] = []
+        self.selector_buttons: dict[str, dict[str, object]] = {}
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        attr_map = dict(attrs)
+        if tag == "head":
+            self.in_head = True
+        elif tag == "header":
+            self.in_header = True
+        elif tag == "style":
+            self.in_style = True
+            self.style_blocks.append("")
+        elif tag == "script":
+            self.in_script = True
+            if self.in_head:
+                self.head_scripts.append("")
+
+        if self.selector_depth > 0:
+            self.selector_depth += 1
+            if any(k.lower() == "onclick" for k, _ in attrs):
+                self.selector_has_onclick = True
+            if tag == "button":
+                btn_id = attr_map.get("id") or ""
+                self.current_button_id = btn_id
+                self.selector_buttons[btn_id] = {"attrs": attr_map, "has_svg": False}
+            elif tag == "svg":
+                self.svg_depth += 1
+                if self.current_button_id and self.current_button_id in self.selector_buttons:
+                    self.selector_buttons[self.current_button_id]["has_svg"] = True
+        elif tag == "div" and attr_map.get("id") == "themeSelector":
+            self.selector_depth = 1
+            self.selector_attrs = attr_map
+            if any(k.lower() == "onclick" for k, _ in attrs):
+                self.selector_has_onclick = True
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "head":
+            self.in_head = False
+        elif tag == "header":
+            self.in_header = False
+        elif tag == "style":
+            self.in_style = False
+        elif tag == "script":
+            self.in_script = False
+
+        if self.selector_depth > 0:
+            if tag == "svg" and self.svg_depth > 0:
+                self.svg_depth -= 1
+            elif tag == "button":
+                self.current_button_id = None
+            self.selector_depth -= 1
+
+    def handle_data(self, data: str) -> None:
+        if self.in_style and self.style_blocks:
+            self.style_blocks[-1] += data
+        if self.in_script and self.in_head and self.head_scripts:
+            self.head_scripts[-1] += data
+        if self.in_header and not self.in_script and not self.in_style:
+            self.header_text_parts.append(data)
+        if self.selector_depth > 0 and self.svg_depth == 0:
+            self.selector_visible_text_parts.append(data)
 
 
 class TestPDFConfidenceExtractor(unittest.TestCase):
@@ -170,6 +255,65 @@ class TestPDFConfidenceExtractor(unittest.TestCase):
             self.assertEqual(len(data["pages"]), 1)
             self.assertIn("APEX", data["full_text"])
 
+    def _assert_inline_scripts_valid_js(self, html: str, expected_count: int = 2, label: str = "bundle") -> None:
+        script_blocks = re.findall(r"<script>(.*?)</script>", html, flags=re.DOTALL)
+        self.assertEqual(len(script_blocks), expected_count, f"Expected {expected_count} inline <script> blocks in {label}")
+        if not shutil.which("node"):
+            return
+        for idx, js_code in enumerate(script_blocks):
+            chk = subprocess.run(
+                ["node", "--check", "-"],
+                input=js_code,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+            )
+            self.assertEqual(chk.returncode, 0, f"{label} JS block {idx} syntax error: {chk.stderr}")
+
+    def _assert_theme_selector_contract(self, content: str, label: str) -> None:
+        parser = _DashboardStructureParser()
+        parser.feed(content)
+
+        # Anti-FOUC init script in <head>
+        head_js = "\n".join(parser.head_scripts)
+        self.assertIn("pdf_extractor_theme", head_js, f"Missing anti-FOUC init in {label}")
+        self.assertIn("prefers-color-scheme: dark", head_js, f"Missing system scheme check in {label}")
+
+        # Icon-only 3-way theme selector markup
+        self.assertIsNotNone(parser.selector_attrs, f"Missing #themeSelector in {label}")
+        self.assertEqual(parser.selector_attrs.get("role"), "group", f"Missing role='group' in {label}")
+        self.assertFalse(parser.selector_has_onclick, f"Inline onclick handler found in #themeSelector of {label}")
+
+        # Zero visible text inside the theme selector or its 3 buttons
+        visible_text = "".join(parser.selector_visible_text_parts).strip()
+        self.assertEqual(visible_text, "", f"Unexpected visible text in #themeSelector of {label}: {visible_text!r}")
+
+        for btn_id, theme_val in (
+            ("themeBtnLight", "light"),
+            ("themeBtnDark", "dark"),
+            ("themeBtnSystem", "system"),
+        ):
+            self.assertIn(btn_id, parser.selector_buttons, f"Missing {btn_id} in {label}")
+            btn_info = parser.selector_buttons[btn_id]
+            btn_attrs = btn_info["attrs"]
+            self.assertEqual(btn_attrs.get("data-theme"), theme_val, f"Wrong data-theme on {btn_id} in {label}")
+            self.assertEqual(btn_attrs.get("aria-pressed"), "false", f"Missing aria-pressed='false' on {btn_id} in {label}")
+            self.assertTrue(btn_info["has_svg"], f"Missing <svg> icon in {btn_id} of {label}")
+
+        # No bare [data-theme="..."] CSS selectors that would match theme selector buttons
+        for css_block in parser.style_blocks:
+            self.assertIsNone(
+                _BARE_DATA_THEME_CSS_RE.search(css_block),
+                f"Bare [data-theme] CSS selector found in {label}",
+            )
+
+        # No legacy 1-button text toggle remnants
+        self.assertNotIn("themeToggleBtn", content, f"Legacy themeToggleBtn still in {label}")
+        self.assertNotIn("themeStatusLabel", content, f"Legacy themeStatusLabel still in {label}")
+        header_text = " ".join(parser.header_text_parts)
+        self.assertNotIn("Dark Mode", header_text, f"Legacy 'Dark Mode' text still in header of {label}")
+        self.assertNotIn("Light Mode", header_text, f"Legacy 'Light Mode' text still in header of {label}")
+
     def test_generate_html_dashboard(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             extractor = PDFConfidenceExtractor()
@@ -188,20 +332,8 @@ class TestPDFConfidenceExtractor(unittest.TestCase):
             self.assertIn("btnFilterAll", content)
             self.assertIn("btnFilterLow", content)
             self.assertIn("btnFilterCorrected", content)
-            self.assertIn("themeToggleBtn", content)
-
-            script_match = re.search(r"<script>(.*?)</script>", content, flags=re.DOTALL)
-            self.assertIsNotNone(script_match)
-            js_code = script_match.group(1)
-            if shutil.which("node"):
-                node_check = subprocess.run(
-                    ["node", "--check", "-"],
-                    input=js_code,
-                    capture_output=True,
-                    text=True,
-                    encoding="utf-8",
-                )
-                self.assertEqual(node_check.returncode, 0, f"Embedded JS syntax error: {node_check.stderr}")
+            self._assert_theme_selector_contract(content, "generated dashboard.html")
+            self._assert_inline_scripts_valid_js(content, expected_count=2, label="generated dashboard.html")
 
     def test_cli_execution_with_html_output(self):
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -317,6 +449,8 @@ const src = fs.readFileSync(process.argv[1], 'utf8');
 const windowListeners = {};
 const elements = {};
 function makeEl(id) {
+  const classes = new Set();
+  const attrs = {};
   return {
     id,
     value: '',
@@ -328,13 +462,31 @@ function makeEl(id) {
     className: '',
     clientWidth: 800,
     clientHeight: 600,
-    classList: { toggle() {}, add() {}, remove() {} },
-    addEventListener(ev, fn) { (this._ev ||= {})[ev] = fn; },
+    classList: {
+      toggle(c, force) {
+        if (force === undefined) {
+          if (classes.has(c)) classes.delete(c); else classes.add(c);
+        } else if (force) {
+          classes.add(c);
+        } else {
+          classes.delete(c);
+        }
+      },
+      add(c) { classes.add(c); },
+      remove(c) { classes.delete(c); },
+      contains(c) { return classes.has(c); }
+    },
+    addEventListener(ev, fn) { ((this._ev ||= {})[ev] ||= []).push(fn); },
+    dispatch(ev, eventObj = {}) {
+      let last;
+      for (const fn of (this._ev?.[ev] || [])) last = fn(eventObj);
+      return last;
+    },
     querySelector() { return null; },
     appendChild(child) { (this.children ||= []).push(child); },
     removeChild() {},
-    setAttribute() {},
-    getAttribute() { return ''; },
+    setAttribute(k, v) { attrs[k] = String(v); },
+    getAttribute(k) { return k in attrs ? attrs[k] : ''; },
     select() {},
     getContext() { return { clearRect() {}, drawImage() {}, fillRect() {}, strokeRect() {}, fillText() {} }; },
     click() {},
@@ -342,6 +494,13 @@ function makeEl(id) {
 }
 const sessionMap = new Map();
 const localMap = new Map();
+const docElAttrs = {};
+const bodyAttrs = {};
+const mqlListeners = [];
+const mockMql = {
+  matches: true,
+  addEventListener(ev, fn) { if (ev === 'change') mqlListeners.push(fn); },
+};
 const ctx = {
   console,
   setTimeout,
@@ -352,10 +511,11 @@ const ctx = {
   Image: class { constructor() { this.complete = false; this.naturalWidth = 0; } },
   Blob: class { constructor(parts) { this.parts = parts; } },
   navigator: {}, // simulate file:// without navigator.clipboard
+  matchMedia: () => mockMql,
   document: {
     readyState: 'complete',
-    documentElement: { setAttribute() {} },
-    body: { setAttribute() {}, appendChild() {}, removeChild() {} },
+    documentElement: { setAttribute(k, v) { docElAttrs[k] = String(v); }, getAttribute(k) { return docElAttrs[k]; } },
+    body: { setAttribute(k, v) { bodyAttrs[k] = String(v); }, getAttribute(k) { return bodyAttrs[k]; }, appendChild() {}, removeChild() {} },
     activeElement: null,
     getElementById(id) { return (elements[id] ||= makeEl(id)); },
     querySelectorAll() { return []; },
@@ -395,6 +555,46 @@ if (!windowListeners.message || !windowListeners.drop) {
   throw new Error('init() returned early before registering message/drop listeners');
 }
 
+function assertThemeState(expectedPref, expectedEffective, context) {
+  if (docElAttrs['data-theme'] !== expectedEffective || bodyAttrs['data-theme'] !== expectedEffective) {
+    throw new Error(`${context}: expected data-theme=${expectedEffective}, got html=${docElAttrs['data-theme']} body=${bodyAttrs['data-theme']}`);
+  }
+  const map = { light: elements.themeBtnLight, dark: elements.themeBtnDark, system: elements.themeBtnSystem };
+  for (const [pref, btn] of Object.entries(map)) {
+    const want = pref === expectedPref;
+    if (btn.getAttribute('aria-pressed') !== String(want) || btn.classList.contains('active') !== want) {
+      throw new Error(`${context}: button ${pref} aria-pressed=${btn.getAttribute('aria-pressed')} active=${btn.classList.contains('active')} (expected ${want})`);
+    }
+  }
+}
+
+// Theme selector defaults to 'system' and tracks OS prefers-color-scheme live
+assertThemeState('system', 'dark', 'init');
+
+// Live OS change updates effective theme in 'system' mode
+mockMql.matches = false;
+mqlListeners.forEach(fn => fn({ matches: false }));
+assertThemeState('system', 'light', 'OS change in system mode');
+
+// Explicit Dark / Light selection persists to localStorage and ignores OS changes
+elements.themeBtnDark.dispatch('click');
+assertThemeState('dark', 'dark', 'click Dark');
+if (localMap.get('pdf_extractor_theme') !== 'dark') throw new Error('Dark theme did not persist');
+mockMql.matches = false;
+mqlListeners.forEach(fn => fn({ matches: false }));
+assertThemeState('dark', 'dark', 'OS change ignored in explicit dark mode');
+
+elements.themeBtnLight.dispatch('click');
+assertThemeState('light', 'light', 'click Light');
+if (localMap.get('pdf_extractor_theme') !== 'light') throw new Error('Light theme did not persist');
+
+elements.themeBtnSystem.dispatch('click');
+assertThemeState('system', 'light', 'click System');
+if (localMap.get('pdf_extractor_theme') !== 'system') throw new Error('System theme did not persist');
+mockMql.matches = true;
+mqlListeners.forEach(fn => fn({ matches: true }));
+assertThemeState('system', 'dark', 'System mode resumes following OS change');
+
 // Check low_confidence_words conforms to schema (has reason, no wordIndex)
 const exportedBefore = JSON.parse(elements.jsonTabCodeDisplay.textContent);
 if (exportedBefore.low_confidence_words.length !== 2) throw new Error('expected 2 low conf words');
@@ -409,20 +609,20 @@ const afterEvil = JSON.parse(elements.jsonTabCodeDisplay.textContent);
 if (afterEvil.metadata.filename !== 'init.pdf') throw new Error('cross-origin postMessage was not blocked');
 
 // Apply All must apply Python word_index suggestions including empty string noise purge
-elements.btnApplyAllAiSuggestions._ev.click();
+elements.btnApplyAllAiSuggestions.dispatch('click');
 const exportedAfter = JSON.parse(elements.jsonTabCodeDisplay.textContent);
 if (exportedAfter.pages[0].words[0].word !== '') throw new Error('noise purge empty string failed');
 if (exportedAfter.pages[0].words[1].word !== 'Total') throw new Error('word_index suggestion failed');
 if (exportedAfter.full_text !== 'Total') throw new Error('full_text did not omit purged noise token');
 
 // Undo restores previous state
-elements.undoBtn._ev.click();
+elements.undoBtn.dispatch('click');
 const afterUndo = JSON.parse(elements.jsonTabCodeDisplay.textContent);
 if (afterUndo.pages[0].words[1].word !== 'T0tal') throw new Error('Undo did not restore word');
 
 // Saving API key persists to sessionStorage only (not localStorage)
 elements.geminiApiKeyInput.value = 'AIzaTestSessionOnly';
-elements.btnSaveGeminiSettings._ev.click();
+elements.btnSaveGeminiSettings.dispatch('click');
 if (sessionMap.get('pdf_gemini_api_key') !== 'AIzaTestSessionOnly') throw new Error('API key not saved to sessionStorage');
 if (localMap.has('pdf_gemini_api_key')) throw new Error('API key leaked to localStorage');
 
@@ -444,7 +644,7 @@ if (!renderedAuditHtml.includes('&quot;') || !renderedAuditHtml.includes('&#39;'
   throw new Error('Quotes not escaped in escapeHtml: ' + renderedAuditHtml);
 }
 // Clipboard copy button must not throw when navigator.clipboard is absent (file://)
-Promise.resolve(elements.copyJsonTabBtn._ev.click()).then(() => {
+Promise.resolve(elements.copyJsonTabBtn.dispatch('click')).then(() => {
   console.log(JSON.stringify(exportedAfter));
 });
 """
@@ -466,13 +666,23 @@ Promise.resolve(elements.copyJsonTabBtn._ev.click()).then(() => {
         with tempfile.TemporaryDirectory() as tmpdir:
             out_html = generate_html_dashboard(doc, Path(tmpdir) / "xss_dashboard.html")
             html = out_html.read_text(encoding="utf-8")
-            self.assertEqual(html.count("</script>"), 1, "Unescaped </script> tag broke out of inline script")
+            self.assertEqual(html.count("</script>"), 2, "Unescaped </script> tag broke out of inline script")
             self.assertNotIn("<script>alert(1)</script>", html)
-            if shutil.which("node"):
-                script_match = re.search(r"<script>(.*?)</script>", html, flags=re.DOTALL)
-                self.assertIsNotNone(script_match)
-                chk = subprocess.run(["node", "--check", "-"], input=script_match.group(1), capture_output=True, text=True, encoding="utf-8")
-                self.assertEqual(chk.returncode, 0, f"Escaped XSS bundle JS syntax failed: {chk.stderr}")
+            self._assert_inline_scripts_valid_js(html, expected_count=2, label="Escaped XSS bundle")
+
+    def test_all_committed_html_dashboards_have_icon_only_theme_selector(self):
+        styles_css = (UI_DIR / "styles.css").read_text(encoding="utf-8")
+        self.assertIsNone(
+            _BARE_DATA_THEME_CSS_RE.search(styles_css),
+            "Bare [data-theme] CSS selector found in ui/styles.css",
+        )
+
+        html_files = [UI_DIR / "index.html", *sorted(SAMPLES_DIR.glob("*_dashboard.html"))]
+        self.assertGreaterEqual(len(html_files), 6)
+
+        for html_path in html_files:
+            content = html_path.read_text(encoding="utf-8")
+            self._assert_theme_selector_contract(content, html_path.name)
 
     def test_rapidocr_emits_schema_valid_ocr_source(self):
         extractor = PDFConfidenceExtractor(default_threshold=0.85)

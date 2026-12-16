@@ -4,6 +4,18 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>PDF Word-Level Confidence Reviewer</title>
+  <script>
+    (function () {
+      var pref = "system";
+      try {
+        var saved = window.localStorage && window.localStorage.getItem("pdf_extractor_theme");
+        if (saved === "light" || saved === "dark" || saved === "system") pref = saved;
+      } catch (e) {}
+      var isDark = pref === "dark" || (pref === "system" && window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+      document.documentElement.setAttribute("data-theme", isDark ? "dark" : "light");
+      document.documentElement.setAttribute("data-theme-pref", pref);
+    })();
+  </script>
   <style>
 /* PDF Word-Level Confidence Extraction - Modern UI Dashboard Stylesheet */
 
@@ -11,6 +23,7 @@
 html[data-theme="light"],
 body[data-theme="light"] {
   /* Core Theme: Light Mode */
+  color-scheme: light;
   --bg-app: #f1f5f9;
   --bg-header: #ffffff;
   --bg-surface: #ffffff;
@@ -22,28 +35,24 @@ body[data-theme="light"] {
   --text-main: #0f172a;
   --text-secondary: #334155;
   --text-muted: #64748b;
-  --text-subtle: #94a3b8;
-  
+
   --border-subtle: #e2e8f0;
   --border-medium: #cbd5e1;
   --border-strong: #94a3b8;
-  
+
   --accent-primary: #2563eb;
   --accent-primary-hover: #1d4ed8;
   --accent-subtle: #eff6ff;
   --accent-border: #bfdbfe;
   --accent-glow: rgba(37, 99, 235, 0.2);
-  
+
   --status-high-bg: #ecfdf5;
   --status-high-text: #065f46;
   --status-high-border: #10b981;
   --status-high-bar: #10b981;
-  
-  --status-mid-bg: #fffbeb;
+
   --status-mid-text: #92400e;
-  --status-mid-border: #f59e0b;
-  --status-mid-bar: #f59e0b;
-  
+
   --status-low-bg: #fef2f2;
   --status-low-text: #991b1b;
   --status-low-border: #ef4444;
@@ -71,8 +80,6 @@ body[data-theme="light"] {
   --bbox-ai-border: #6366f1;
 
   --shadow-xs: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
-  --shadow-sm: 0 1px 3px 0 rgba(0, 0, 0, 0.08), 0 1px 2px -1px rgba(0, 0, 0, 0.08);
-  --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.08), 0 2px 4px -2px rgba(0, 0, 0, 0.06);
   --shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -4px rgba(0, 0, 0, 0.05);
 
   --radius-xs: 4px;
@@ -87,11 +94,12 @@ body[data-theme="light"] {
   --transition-normal: 0.25s ease;
 }
 
+/* Scoped to root/body so <button data-theme="dark"> inside #themeSelector never inherits dark tokens */
 :root[data-theme="dark"],
 html[data-theme="dark"],
-body[data-theme="dark"],
-[data-theme="dark"] {
+body[data-theme="dark"] {
   /* Core Theme: Dark Mode */
+  color-scheme: dark;
   --bg-app: #0b1120;
   --bg-header: #0f172a;
   --bg-surface: #1e293b;
@@ -99,32 +107,28 @@ body[data-theme="dark"],
   --bg-surface-active: #334155;
   --bg-surface-hover: #27354f;
   --bg-input: #0f172a;
-  
+
   --text-main: #f8fafc;
   --text-secondary: #cbd5e1;
   --text-muted: #94a3b8;
-  --text-subtle: #64748b;
-  
+
   --border-subtle: #1e293b;
   --border-medium: #334155;
   --border-strong: #475569;
-  
+
   --accent-primary: #3b82f6;
   --accent-primary-hover: #60a5fa;
   --accent-subtle: #1e293b;
   --accent-border: #2563eb;
   --accent-glow: rgba(59, 130, 246, 0.3);
-  
+
   --status-high-bg: #064e3b;
   --status-high-text: #6ee7b7;
   --status-high-border: #059669;
   --status-high-bar: #10b981;
-  
-  --status-mid-bg: #78350f;
+
   --status-mid-text: #fde68a;
-  --status-mid-border: #d97706;
-  --status-mid-bar: #f59e0b;
-  
+
   --status-low-bg: #7f1d1d;
   --status-low-text: #fca5a5;
   --status-low-border: #dc2626;
@@ -152,8 +156,6 @@ body[data-theme="dark"],
   --bbox-ai-border: #818cf8;
 
   --shadow-xs: 0 1px 2px 0 rgba(0, 0, 0, 0.4);
-  --shadow-sm: 0 1px 3px 0 rgba(0, 0, 0, 0.5), 0 1px 2px -1px rgba(0, 0, 0, 0.5);
-  --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.6), 0 2px 4px -2px rgba(0, 0, 0, 0.5);
   --shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.7), 0 4px 6px -4px rgba(0, 0, 0, 0.6);
 }
 
@@ -239,41 +241,53 @@ body {
   gap: 8px;
 }
 
-/* Theme Toggle Button */
-.btn-theme-toggle {
+/* Segmented Icon-Only Theme Selector (Light / Dark / System) */
+.theme-selector {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 5px 12px;
-  font-size: 12px;
-  font-weight: 700;
+  padding: 2px;
+  gap: 2px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-medium);
   background-color: var(--bg-surface-elevated);
-  color: var(--text-main);
-  cursor: pointer;
-  transition: all var(--transition-fast);
 }
 
-.btn-theme-toggle:hover {
-  background-color: var(--bg-surface-hover);
-  border-color: var(--accent-primary);
-}
-
-.theme-toggle-indicator {
-  display: flex;
+.theme-selector-btn {
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: var(--accent-primary);
+  width: 28px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: background-color var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast), box-shadow var(--transition-fast);
 }
 
-.theme-icon {
+.theme-selector-btn:hover {
+  background-color: var(--bg-surface-hover);
+  color: var(--text-main);
+}
+
+.theme-selector-btn:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 1px;
+}
+
+.theme-selector-btn.active,
+.theme-selector-btn[aria-pressed="true"] {
+  background-color: var(--accent-primary);
+  border-color: var(--accent-primary);
+  color: #ffffff;
+  box-shadow: var(--shadow-xs);
+}
+
+.theme-selector-btn svg {
   display: block;
-}
-
-.theme-status-text {
-  font-size: 11px;
-  font-weight: 700;
+  pointer-events: none;
 }
 
 /* KPI Cards Strip */
@@ -536,12 +550,6 @@ body {
   border-color: var(--accent-primary-hover);
 }
 
-.btn-success {
-  background-color: var(--status-high-border) !important;
-  border-color: var(--status-high-border) !important;
-  color: #ffffff !important;
-}
-
 .btn-sm {
   padding: 3px 8px;
   font-size: 11px;
@@ -672,9 +680,7 @@ body {
   outline: 2px solid var(--bbox-corrected-border);
 }
 
-.bbox-box.ai,
-.bbox-box.llm-corrected,
-.bbox-box.llm-approved {
+.bbox-box.ai {
   background-color: var(--bbox-ai-bg);
   outline: 2px solid var(--bbox-ai-border);
 }
@@ -890,7 +896,7 @@ body {
   margin: 2px;
   border-radius: var(--radius-xs);
   cursor: pointer;
-  transition: all var(--transition-fast);
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), transform var(--transition-fast);
 }
 
 .token-word.high {
@@ -913,9 +919,7 @@ body {
   font-weight: 700;
 }
 
-.token-word.ai,
-.token-word.llm-corrected,
-.token-word.llm-approved {
+.token-word.ai {
   background-color: var(--status-ai-bg);
   color: var(--status-ai-text);
   border: 1px solid var(--status-ai-border);
@@ -949,7 +953,7 @@ body {
   align-items: center;
   justify-content: space-between;
   cursor: pointer;
-  transition: all var(--transition-fast);
+  transition: background-color var(--transition-fast), border-color var(--transition-fast);
 }
 
 .audit-item-row:hover {
@@ -1106,27 +1110,32 @@ body {
    Agentic LLM (Gemini) Components & Actions
    ========================================================================== */
 
-/* AI Primary Action Button in Header */
-.btn-ai-primary {
+/* AI Action Buttons */
+.btn-ai-primary,
+.btn-ai-sm {
   background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%);
-  border: 1px solid #6366f1;
+  border: 1px solid var(--status-ai-border);
   color: #ffffff;
+  transition: background var(--transition-fast), border-color var(--transition-fast), box-shadow var(--transition-fast), transform var(--transition-fast);
+}
+
+.btn-ai-primary:hover,
+.btn-ai-sm:hover {
+  background: linear-gradient(135deg, #4338ca 0%, #6d28d9 100%);
+}
+
+.btn-ai-primary {
   font-weight: 700;
   box-shadow: 0 1px 3px rgba(79, 70, 229, 0.3);
-  transition: all var(--transition-fast);
 }
 
 .btn-ai-primary:hover {
-  background: linear-gradient(135deg, #4338ca 0%, #6d28d9 100%);
   border-color: #4f46e5;
   box-shadow: 0 2px 8px rgba(99, 102, 241, 0.45);
   transform: translateY(-1px);
 }
 
 .btn-ai-sm {
-  background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%);
-  border: 1px solid #6366f1;
-  color: #ffffff;
   font-weight: 600;
   padding: 3px 9px;
   font-size: 11px;
@@ -1135,11 +1144,9 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  transition: all var(--transition-fast);
 }
 
 .btn-ai-sm:hover {
-  background: linear-gradient(135deg, #4338ca 0%, #6d28d9 100%);
   box-shadow: 0 2px 6px rgba(99, 102, 241, 0.4);
 }
 
@@ -1153,6 +1160,12 @@ body {
   50% { opacity: 1; transform: scale(1.12); }
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .ai-action-icon {
+    animation: none;
+  }
+}
+
 /* KPI AI Badge */
 .kpi-badge.ai {
   background-color: var(--status-ai-bg);
@@ -1162,8 +1175,8 @@ body {
 
 /* Filter AI Button */
 .filter-btn[data-filter="ai"].active {
-  background-color: #6366f1;
-  border-color: #6366f1;
+  background-color: var(--status-ai-border);
+  border-color: var(--status-ai-border);
   color: #ffffff;
 }
 
@@ -1300,7 +1313,7 @@ body {
 .ai-table-suggested {
   font-family: var(--font-mono);
   font-weight: 700;
-  color: #4f46e5;
+  color: var(--status-ai-text);
 }
 
 .ai-table-context {
@@ -1314,9 +1327,9 @@ body {
 }
 
 .ai-badge-correct {
-  background-color: #fee2e2;
-  color: #991b1b;
-  border: 1px solid #f87171;
+  background-color: var(--status-low-bg);
+  color: var(--status-low-text);
+  border: 1px solid var(--status-low-border);
   padding: 1px 6px;
   border-radius: var(--radius-full);
   font-size: 10px;
@@ -1324,19 +1337,133 @@ body {
 }
 
 .ai-badge-approve {
-  background-color: #ecfdf5;
-  color: #065f46;
-  border: 1px solid #34d399;
+  background-color: var(--status-high-bg);
+  color: var(--status-high-text);
+  border: 1px solid var(--status-high-border);
   padding: 1px 6px;
   border-radius: var(--radius-full);
   font-size: 10px;
   font-weight: 700;
 }
 
+/* Shared Section, Patch Preview, and Settings Form Helpers */
+.section-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.section-desc {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-bottom: 12px;
+}
+
+.patch-preview-box {
+  margin-bottom: 12px;
+  background-color: var(--bg-surface);
+  padding: 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-medium);
+}
+
+.patch-preview-title {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  margin-bottom: 4px;
+}
+
+.patch-preview-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.patch-preview-col {
+  flex: 1;
+  text-align: center;
+}
+
+.patch-preview-caption {
+  font-size: 9px;
+  color: var(--text-muted);
+  margin-bottom: 2px;
+}
+
+.patch-preview-img {
+  max-height: 48px;
+  max-width: 100%;
+  border: 1px solid var(--border-medium);
+  background-color: #ffffff;
+}
+
+.patch-artifacts-note {
+  font-size: 10px;
+  color: var(--status-mid-text);
+  margin-top: 4px;
+}
+
+.form-group {
+  margin-bottom: 16px;
+}
+
+.form-label {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-main);
+  margin-bottom: 6px;
+}
+
+.form-hint {
+  font-size: 11px;
+  color: var(--text-muted);
+  display: block;
+  margin-top: 4px;
+}
+
+.form-checkbox-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-main);
+  cursor: pointer;
+}
+
+.radio-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.radio-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.radio-option-desc {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
 
 </style>
 </head>
 <body>
+  <svg style="display: none;" aria-hidden="true">
+    <symbol id="icon-sparkle" viewBox="0 0 24 24">
+      <path d="M12 2v4m0 12v4M4.93 4.93l2.83 2.83m8.48 8.48l2.83 2.83M2 12h4m12 0h4M4.93 19.07l2.83-2.83m8.48-8.48l2.83-2.83"/>
+    </symbol>
+  </svg>
 
   <!-- Top App Header -->
   <header class="app-header">
@@ -1350,7 +1477,7 @@ body {
 
     <div class="header-actions">
       <input type="file" id="fileInput" accept=".json" style="display: none;">
-      <button class="btn" onclick="document.getElementById('fileInput').click()">
+      <button class="btn" id="loadJsonBtn">
         Load JSON
       </button>
       <button class="btn" id="viewJsonBtn">
@@ -1358,7 +1485,7 @@ body {
       </button>
       <button class="btn btn-ai-primary" id="btnAutoCorrectGemini" title="Run Agentic LLM Word Correction on Flagged Tokens">
         <svg class="ai-action-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M12 2v4m0 12v4M4.93 4.93l2.83 2.83m8.48 8.48l2.83 2.83M2 12h4m12 0h4M4.93 19.07l2.83-2.83m8.48-8.48l2.83-2.83"/>
+          <use href="#icon-sparkle"></use>
         </svg>
         <span>Auto-Correct with Gemini</span>
       </button>
@@ -1368,28 +1495,31 @@ body {
           <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
         </svg>
       </button>
+      <button class="btn" id="undoBtn" disabled title="Undo last correction (Ctrl+Z)">
+        Undo
+      </button>
       <button class="btn btn-primary" id="exportJsonBtn">
         Export Corrected JSON
       </button>
-      <button class="btn btn-theme-toggle" id="themeToggleBtn" title="Toggle Light / Dark Mode" aria-label="Toggle Theme">
-        <span class="theme-toggle-indicator">
-          <svg class="theme-icon" id="themeIconMoon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <div id="themeSelector" class="theme-selector" role="group" aria-label="Color theme">
+        <button type="button" id="themeBtnLight" class="theme-selector-btn" data-theme="light" title="Light theme" aria-label="Light theme" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"></path>
+          </svg>
+        </button>
+        <button type="button" id="themeBtnDark" class="theme-selector-btn" data-theme="dark" title="Dark theme" aria-label="Dark theme" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
           </svg>
-          <svg class="theme-icon" id="themeIconSun" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display: none;">
-            <circle cx="12" cy="12" r="5"></circle>
-            <line x1="12" y1="1" x2="12" y2="3"></line>
-            <line x1="12" y1="21" x2="12" y2="23"></line>
-            <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
-            <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
-            <line x1="1" y1="12" x2="3" y2="12"></line>
-            <line x1="21" y1="12" x2="23" y2="12"></line>
-            <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
-            <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+        </button>
+        <button type="button" id="themeBtnSystem" class="theme-selector-btn" data-theme="system" title="System theme" aria-label="System theme" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="3" width="20" height="14" rx="2"></rect>
+            <path d="M8 21h8M12 17v4"></path>
           </svg>
-        </span>
-        <span id="themeStatusLabel" class="theme-status-text">Dark Mode</span>
-      </button>
+        </button>
+      </div>
     </div>
   </header>
 
@@ -1564,19 +1694,19 @@ body {
           </div>
 
           <!-- Visual Patch Dual-View (Raw vs Enhanced) -->
-          <div id="inspPatchContainer" style="display: none; margin-bottom: 12px; background: var(--bg-surface); padding: 8px; border-radius: 6px; border: 1px solid var(--border-color);">
-            <div style="font-size: 10px; font-weight: 700; text-transform: uppercase; color: var(--text-muted); margin-bottom: 4px;">Sub-Image Patch Inspection</div>
-            <div style="display: flex; gap: 8px; align-items: center;">
-              <div style="flex: 1; text-align: center;">
-                <div style="font-size: 9px; color: var(--text-muted); margin-bottom: 2px;">View A: Raw Patch</div>
-                <img id="inspRawPatchImg" style="max-height: 48px; max-width: 100%; border: 1px solid #ccc; background: #fff;" alt="Raw Word Patch">
+          <div id="inspPatchContainer" class="patch-preview-box" style="display: none;">
+            <div class="patch-preview-title">Sub-Image Patch Inspection</div>
+            <div class="patch-preview-row">
+              <div class="patch-preview-col">
+                <div class="patch-preview-caption">View A: Raw Patch</div>
+                <img id="inspRawPatchImg" class="patch-preview-img" alt="Raw Word Patch">
               </div>
-              <div style="flex: 1; text-align: center;">
-                <div style="font-size: 9px; color: var(--text-muted); margin-bottom: 2px;">View B: Form-Stripped</div>
-                <img id="inspEnhancedPatchImg" style="max-height: 48px; max-width: 100%; border: 1px solid #ccc; background: #fff;" alt="Enhanced Word Patch">
+              <div class="patch-preview-col">
+                <div class="patch-preview-caption">View B: Form-Stripped</div>
+                <img id="inspEnhancedPatchImg" class="patch-preview-img" alt="Enhanced Word Patch">
               </div>
             </div>
-            <div id="inspDetectedArtifactsBadge" style="font-size: 10px; color: #b45309; margin-top: 4px; display: none;"></div>
+            <div id="inspDetectedArtifactsBadge" class="patch-artifacts-note" style="display: none;"></div>
           </div>
 
           <!-- HITL Edit Actions -->
@@ -1586,7 +1716,7 @@ body {
             <button class="btn btn-sm" id="approveBtn">Approve</button>
             <button class="btn btn-ai-sm" id="btnAiSuggest" title="Ask Gemini to inspect and suggest correction for this word">
               <svg class="ai-action-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M12 2v4m0 12v4M4.93 4.93l2.83 2.83m8.48 8.48l2.83 2.83M2 12h4m12 0h4M4.93 19.07l2.83-2.83m8.48-8.48l2.83-2.83"/>
+                <use href="#icon-sparkle"></use>
               </svg>
               <span>AI Suggest</span>
             </button>
@@ -1596,8 +1726,8 @@ body {
           <div class="ai-suggestion-box" id="inspAiSuggestionBox" style="display: none;">
             <div class="ai-suggestion-header">
               <span class="ai-suggestion-title">
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <path d="M12 2v4m0 12v4M4.93 4.93l2.83 2.83m8.48 8.48l2.83 2.83M2 12h4m12 0h4"/>
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <use href="#icon-sparkle"></use>
                 </svg>
                 Gemini Recommendation:
               </span>
@@ -1632,7 +1762,7 @@ body {
           <button class="btn btn-sm" id="clearFilterBtn" style="padding: 1px 6px; font-size: 10px;">Show All</button>
         </div>
 
-        <div style="font-weight: 700; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted); margin-bottom: 8px;">
+        <div class="inspector-badge-title" style="margin-bottom: 8px;">
           Extracted Token Flow
         </div>
         <div class="token-flow-container" id="tokenFlowContainer"></div>
@@ -1640,13 +1770,13 @@ body {
 
       <!-- Tab 2: Full Plain Text View -->
       <div class="tab-pane-content" id="tabFullText">
-        <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
-          <div style="font-weight: 700; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted);">
+        <div class="section-header-row">
+          <div class="inspector-badge-title">
             Consolidated Document Plain Text
           </div>
           <button class="btn btn-sm" id="copyFullTextBtn">Copy Text</button>
         </div>
-        <p style="font-size: 12px; color: var(--text-muted); margin-bottom: 12px;">
+        <p class="section-desc">
           Consolidated continuous text extracted from this PDF document across all pages.
         </p>
         <textarea id="fullTextDisplay" class="full-text-textarea" readonly></textarea>
@@ -1654,8 +1784,8 @@ body {
 
       <!-- Tab 3: Structured JSON Output View -->
       <div class="tab-pane-content" id="tabJsonOutput">
-        <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
-          <div style="font-weight: 700; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted);">
+        <div class="section-header-row">
+          <div class="inspector-badge-title">
             Structured JSON Output (schema.json)
           </div>
           <div style="display: flex; gap: 6px;">
@@ -1663,7 +1793,7 @@ body {
             <button class="btn btn-sm btn-primary" id="downloadJsonTabBtn">Download JSON</button>
           </div>
         </div>
-        <p style="font-size: 12px; color: var(--text-muted); margin-bottom: 12px;">
+        <p class="section-desc">
           Live structured JSON representation including metadata, full_text, page coordinates, and confidence scores.
         </p>
         <pre class="code-viewer" id="jsonTabCodeDisplay" style="max-height: 520px;"></pre>
@@ -1671,18 +1801,18 @@ body {
 
       <!-- Tab 4: Audit & LLM Review Queue -->
       <div class="tab-pane-content" id="tabAuditQueue">
-        <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
+        <div class="section-header-row">
           <div>
-            <div style="font-weight: 700; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted);">
+            <div class="inspector-badge-title">
               Low Confidence &amp; AI Audit Queue
             </div>
-            <p style="font-size: 12px; color: var(--text-muted); margin-top: 2px;">
+            <p class="section-desc" style="margin-top: 2px; margin-bottom: 0;">
               Review low confidence tokens manually or execute Agentic LLM auto-correction.
             </p>
           </div>
           <button class="btn btn-ai-sm" id="btnRunAuditAi">
-            <svg class="ai-action-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M12 2v4m0 12v4M4.93 4.93l2.83 2.83m8.48 8.48l2.83 2.83M2 12h4m12 0h4"/>
+            <svg class="ai-action-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <use href="#icon-sparkle"></use>
             </svg>
             <span>Run Gemini Review</span>
           </button>
@@ -1736,24 +1866,20 @@ body {
         <span style="font-weight: 700; font-size: 14px;">Gemini LLM Word Correction Settings</span>
         <button class="btn btn-sm" id="closeSettingsModalBtn">Close</button>
       </div>
-      <div class="modal-content-area" style="padding: 16px;">
-        <div style="margin-bottom: 16px;">
-          <label for="geminiApiKeyInput" style="display: block; font-size: 12px; font-weight: 600; color: var(--text-main); margin-bottom: 6px;">
-            Gemini API Key:
-          </label>
+      <div class="modal-content-area">
+        <div class="form-group">
+          <label for="geminiApiKeyInput" class="form-label">Gemini API Key:</label>
           <div style="display: flex; gap: 8px;">
             <input type="password" id="geminiApiKeyInput" class="hitl-input" placeholder="AIzaSy... (leave blank to use mock/offline mode)" style="flex: 1;">
             <button class="btn btn-sm" id="toggleApiKeyVisibilityBtn">Show</button>
           </div>
-          <span style="font-size: 11px; color: var(--text-muted); display: block; margin-top: 4px;">
+          <span class="form-hint">
             Your key is kept strictly in your local browser session and never sent to external third parties.
           </span>
         </div>
 
-        <div style="margin-bottom: 16px;">
-          <label for="geminiModelSelect" style="display: block; font-size: 12px; font-weight: 600; color: var(--text-main); margin-bottom: 6px;">
-            Gemini Model Identifier:
-          </label>
+        <div class="form-group">
+          <label for="geminiModelSelect" class="form-label">Gemini Model Identifier:</label>
           <select id="geminiModelSelect" class="hitl-input" style="width: 100%;">
             <option value="gemini-3.8-flash" selected>Gemini 3.8 Flash (Default - Adversarial Judge & Thinking)</option>
             <option value="gemini-3.7-flash">Gemini 3.7 Flash</option>
@@ -1762,40 +1888,36 @@ body {
           </select>
         </div>
 
-        <div style="margin-bottom: 16px;">
-          <label for="geminiThinkingBudgetInput" style="display: block; font-size: 12px; font-weight: 600; color: var(--text-main); margin-bottom: 6px;">
-            Thinking Budget (Tokens):
-          </label>
+        <div class="form-group">
+          <label for="geminiThinkingBudgetInput" class="form-label">Thinking Budget (Tokens):</label>
           <input type="number" id="geminiThinkingBudgetInput" class="hitl-input" min="0" max="8192" step="512" value="2048" style="width: 100%;">
-          <span style="font-size: 11px; color: var(--text-muted); display: block; margin-top: 4px;">
+          <span class="form-hint">
             Reasoning tokens for Gemini 3.8 Flash to cross-examine OCR hypotheses and form elements (0 to disable).
           </span>
         </div>
 
-        <div style="margin-bottom: 16px;">
-          <label style="display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; color: var(--text-main); cursor: pointer;">
+        <div class="form-group">
+          <label class="form-checkbox-label">
             <input type="checkbox" id="geminiPreprocessCheckbox" checked>
             <span>Enable Sub-Image Form Preprocessing (Suppress Comb Ticks & Borders)</span>
           </label>
         </div>
 
-        <div style="margin-bottom: 16px;">
-          <label style="display: block; font-size: 12px; font-weight: 600; color: var(--text-main); margin-bottom: 6px;">
-            Execution Workflow Mode:
-          </label>
-          <div style="display: flex; flex-direction: column; gap: 8px;">
-            <label style="display: flex; align-items: flex-start; gap: 8px; font-size: 12px; color: var(--text-secondary); cursor: pointer;">
+        <div class="form-group">
+          <label class="form-label">Execution Workflow Mode:</label>
+          <div class="radio-group">
+            <label class="radio-option">
               <input type="radio" name="aiWorkflowMode" value="staged" checked id="radioModeStaged">
               <div>
                 <strong>Option A: Staged Review Table (Default)</strong>
-                <div style="color: var(--text-muted); font-size: 11px;">Presents an interactive AI review queue with 1-click "Apply All" or individual approval.</div>
+                <div class="radio-option-desc">Presents an interactive AI review queue with 1-click "Apply All" or individual approval.</div>
               </div>
             </label>
-            <label style="display: flex; align-items: flex-start; gap: 8px; font-size: 12px; color: var(--text-secondary); cursor: pointer;">
+            <label class="radio-option">
               <input type="radio" name="aiWorkflowMode" value="direct" id="radioModeDirect">
               <div>
                 <strong>Option B: Direct Auto-Apply</strong>
-                <div style="color: var(--text-muted); font-size: 11px;">Instantly applies all LLM corrections with a 1-click "Undo" restore stack.</div>
+                <div class="radio-option-desc">Instantly applies all LLM corrections with a 1-click "Undo" restore stack.</div>
               </div>
             </label>
           </div>
@@ -1840,62 +1962,217 @@ body {
   // Embedded extraction data payload (injected by extract_pdf.py for standalone bundles)
   const EMBEDDED_DATA = /* __DATA_PAYLOAD_START__ */ {"metadata": {"filename": "sample_handwritten_form.pdf", "total_pages": 1, "extraction_engine": "hybrid_extractor", "timestamp_utc": "2026-09-17T18:15:19.560121+00:00", "total_words": 33, "mean_confidence": 0.855, "min_confidence": 0.0985, "low_confidence_count": 7, "low_confidence_threshold": 0.85}, "full_text": "PATIENT INTAKE FORM (SYNTHETIC) Document ID: MED-2026-FORM-08 | Classification: Synthetic PATIENT LAST NAME REPORTED SYMPTOMS (WRITE ON LINE) Persistent fever and seasonal allergy symptoms Referred toclinic by Dr. Liebengood TRIAGE STATUS: CATEGORY: URGENT", "pages": [{"page_number": 1, "page_type": "ocr", "width": 288.0, "height": 384.0, "word_count": 33, "mean_confidence": 0.855, "text": "PATIENT INTAKE FORM (SYNTHETIC) Document ID: MED-2026-FORM-08 | Classification: Synthetic PATIENT LAST NAME REPORTED SYMPTOMS (WRITE ON LINE) Persistent fever and seasonal allergy symptoms Referred toclinic by Dr. Liebengood TRIAGE STATUS: CATEGORY: URGENT", "words": [{"word": "PATIENT", "confidence": 0.9626, "source": "ocr", "bbox": {"x0": 29.16, "top": 26.99, "x1": 47.16, "bottom": 37.07}}, {"word": "INTAKE", "confidence": 0.9597, "source": "ocr", "bbox": {"x0": 49.32, "top": 29.51, "x1": 65.52, "bottom": 33.83}}, {"word": "FORM", "confidence": 0.9597, "source": "ocr", "bbox": {"x0": 67.68, "top": 29.51, "x1": 80.28, "bottom": 33.83}}, {"word": "(SYNTHETIC)", "confidence": 0.9689, "source": "ocr", "bbox": {"x0": 82.08, "top": 29.51, "x1": 111.6, "bottom": 34.19}}, {"word": "Document", "confidence": 0.9279, "source": "ocr", "bbox": {"x0": 29.16, "top": 41.75, "x1": 58.32, "bottom": 45.71}}, {"word": "ID:", "confidence": 0.9133, "source": "ocr", "bbox": {"x0": 53.64, "top": 38.87, "x1": 59.76, "bottom": 48.94}}, {"word": "MED-2026-FORM-08", "confidence": 0.7346, "source": "ocr", "bbox": {"x0": 60.48, "top": 41.75, "x1": 105.12, "bottom": 45.71}}, {"word": "|", "confidence": 0.9674, "source": "ocr", "bbox": {"x0": 106.92, "top": 41.39, "x1": 107.64, "bottom": 46.43}}, {"word": "Classification:", "confidence": 0.9673, "source": "ocr", "bbox": {"x0": 109.08, "top": 41.39, "x1": 137.16, "bottom": 46.43}}, {"word": "Synthetic", "confidence": 0.9647, "source": "ocr", "bbox": {"x0": 140.04, "top": 41.75, "x1": 160.92, "bottom": 46.43}}, {"word": "PATIENT", "confidence": 0.9321, "source": "ocr", "bbox": {"x0": 29.16, "top": 60.82, "x1": 48.24, "bottom": 64.78}}, {"word": "LAST", "confidence": 0.9321, "source": "ocr", "bbox": {"x0": 50.04, "top": 60.82, "x1": 60.84, "bottom": 64.78}}, {"word": "NAME", "confidence": 0.9288, "source": "ocr", "bbox": {"x0": 62.28, "top": 60.82, "x1": 76.32, "bottom": 64.78}}, {"word": "REPORTED", "confidence": 0.9557, "source": "ocr", "bbox": {"x0": 29.16, "top": 154.39, "x1": 52.92, "bottom": 158.35}}, {"word": "SYMPTOMS", "confidence": 0.9556, "source": "ocr", "bbox": {"x0": 54.36, "top": 154.39, "x1": 80.28, "bottom": 158.35}}, {"word": "(WRITE", "confidence": 0.0985, "source": "ocr", "bbox": {"x0": 81.72, "top": 154.39, "x1": 105.84, "bottom": 158.71}}, {"word": "ON", "confidence": 0.0985, "source": "ocr", "bbox": {"x0": 98.28, "top": 151.87, "x1": 103.32, "bottom": 161.95}}, {"word": "LINE)", "confidence": 0.861, "source": "ocr", "bbox": {"x0": 107.64, "top": 154.39, "x1": 119.16, "bottom": 158.71}}, {"word": "Persistent", "confidence": 0.9456, "source": "ocr", "bbox": {"x0": 31.68, "top": 168.79, "x1": 74.88, "bottom": 172.75}}, {"word": "fever", "confidence": 0.9512, "source": "ocr", "bbox": {"x0": 55.08, "top": 165.19, "x1": 65.88, "bottom": 176.34}}, {"word": "and", "confidence": 0.9512, "source": "ocr", "bbox": {"x0": 67.32, "top": 165.19, "x1": 74.16, "bottom": 176.34}}, {"word": "seasonal", "confidence": 0.7555, "source": "ocr", "bbox": {"x0": 76.68, "top": 165.19, "x1": 94.68, "bottom": 176.34}}, {"word": "allergy", "confidence": 0.6388, "source": "ocr", "bbox": {"x0": 96.12, "top": 165.19, "x1": 111.24, "bottom": 176.34}}, {"word": "symptoms", "confidence": 0.6388, "source": "ocr", "bbox": {"x0": 112.32, "top": 169.15, "x1": 133.92, "bottom": 173.83}}, {"word": "Referred", "confidence": 0.933, "source": "ocr", "bbox": {"x0": 31.68, "top": 192.54, "x1": 50.4, "bottom": 196.86}}, {"word": "toclinic", "confidence": 0.8706, "source": "ocr", "bbox": {"x0": 51.84, "top": 192.9, "x1": 69.12, "bottom": 196.86}}, {"word": "by", "confidence": 0.9439, "source": "ocr", "bbox": {"x0": 70.56, "top": 192.9, "x1": 75.24, "bottom": 197.94}}, {"word": "Dr.", "confidence": 0.9264, "source": "ocr", "bbox": {"x0": 76.68, "top": 192.9, "x1": 81.36, "bottom": 196.86}}, {"word": "Liebengood", "confidence": 0.8919, "source": "ocr", "bbox": {"x0": 83.88, "top": 192.9, "x1": 110.16, "bottom": 197.94}}, {"word": "TRIAGE", "confidence": 0.9641, "source": "ocr", "bbox": {"x0": 29.16, "top": 221.69, "x1": 45.0, "bottom": 225.65}}, {"word": "STATUS:", "confidence": 0.8, "source": "ocr", "bbox": {"x0": 46.44, "top": 221.69, "x1": 64.44, "bottom": 225.65}}, {"word": "CATEGORY:", "confidence": 0.9503, "source": "ocr", "bbox": {"x0": 36.0, "top": 237.17, "x1": 60.84, "bottom": 241.12}}, {"word": "URGENT", "confidence": 0.9637, "source": "ocr", "bbox": {"x0": 62.64, "top": 237.17, "x1": 81.72, "bottom": 241.12}}], "image_data": "data:image/jpeg;base64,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oAKKKKACuM8ef8jJ4G/7Czf+k01dnXGePP8AkZPA3/YWb/0mmoA7OiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooA43w5/yU7xl/176d/6DNXZVxvhz/kp3jL/AK99O/8AQZq7KgAooooAKKKKACuM8ef8jJ4G/wCws3/pNNXZ1xnjz/kZPA3/AGFm/wDSaagDs6KKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigDjfDn/JTvGX/Xvp3/AKDNXZVxvhz/AJKd4y/699O/9BmrsqACiiigAooooAK4zx5/yMngb/sLN/6TTV2dcZ48/wCRk8Df9hZv/SaagDs6KKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigDjfDn/JTvGX/Xvp3/oM1dlXG+HP+SneMv8Ar307/wBBmrsqACiiigAooooAK4zx5/yMngb/ALCzf+k01dnXGePP+Rk8Df8AYWb/ANJpqAOzooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKAON8Of8lO8Zf9e+nf8AoM1dlXG+HP8Akp3jL/r307/0GauyoAKKKKACiiigArjPHn/IyeBv+ws3/pNNXZ1xnjz/AJGTwN/2Fm/9JpqAOzooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKAON8Of8lO8Zf9e+nf+gzV2Vcb4c/5Kd4y/wCvfTv/AEGauyoAKKKKACiiigArjPHn/IyeBv8AsLN/6TTV2dcZ48/5GTwN/wBhZv8A0mmoA7OiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooA43w5/yU7xl/176d/wCgzV2Vcb4c/wCSneMv+vfTv/QZq7KgAooooAKKKKACuM8ef8jJ4G/7Czf+k01dnXGePP8AkZPA3/YWb/0mmoA7OiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooA43w5/yU7xl/176d/6DNXZVxvhz/kp3jL/AK99O/8AQZq7KgAooooAKKKKACuM8ef8jJ4G/wCws3/pNNXZ1xnjz/kZPA3/AGFm/wDSaagDs6KKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigDjfDn/JTvGX/Xvp3/AKDNXZVxvhz/AJKd4y/699O/9BmrsqACiiigAooooAK4zx5/yMngb/sLN/6TTV2dcZ48/wCRk8Df9hZv/SaagDs6KKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigDjfDn/JTvGX/Xvp3/oM1dlXG+HP+SneMv8Ar307/wBBmrsqACiiigAooooAK4zx5/yMngb/ALCzf+k01dnXGePOPEngb/sLN/6TTUAdnRQDmigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAoooJx1oA43w5/wAlO8Zf9e+nf+gzV2VcZ4c/5Kd4z/699P8A/QZq7OgAooooAKKKKACub8aeHbvXjpMunamum3enXX2qOVrbzwT5bIQV3L2c10lFAHGDQvGo/wCZ0s//AASr/wDHaX+w/Gv/AEOln/4JV/8AjtdlRQBxv9h+Nf8AodLP/wAEq/8Ax2j+w/Gv/Q6Wf/glX/47XZUUAcb/AGH41/6HSz/8Eq//AB2j+w/Gv/Q6Wf8A4JV/+O12VFAHG/2H41/6HSz/APBKv/x2j+w/Gv8A0Oln/wCCVf8A47XZUUAcb/YfjX/odLP/AMEq/wDx2j+w/Gv/AEOln/4JV/8AjtdlRQBxv9h+Nf8AodLP/wAEq/8Ax2j+w/Gv/Q6Wf/glX/47XZUUAcb/AGH41/6HSz/8Eq//AB2j+w/Gv/Q6Wf8A4JV/+O12VFAHG/2H41/6HSz/APBKv/x2j+w/Gv8A0Oln/wCCVf8A47XZUUAcb/YfjX/odLP/AMEq/wDx2j+w/Gv/AEOln/4JV/8AjtdlRQBxv9h+Nf8AodLP/wAEq/8Ax2j+w/Gv/Q6Wf/glX/47XZUUAcb/AGH41/6HSz/8Eq//AB2j+w/Gv/Q6Wf8A4JV/+O12VFAHG/2H41/6HSz/APBKv/x2j+w/Gv8A0Oln/wCCVf8A47XZUUAcb/YfjX/odLP/AMEq/wDx2j+w/Gv/AEOln/4JV/8AjtdlRQBxv9h+Nf8AodLP/wAEq/8Ax2j+w/Gv/Q6Wf/glX/47XZUUAcb/AGH41/6HSz/8Eq//AB2j+w/Gv/Q6Wf8A4JV/+O12VFAHG/2H41/6HSz/APBKv/x2j+w/Gv8A0Oln/wCCVf8A47XZUUAcb/YfjX/odLP/AMEq/wDx2j+w/Gv/AEOln/4JV/8AjtdlRQBxv9h+Nf8AodLP/wAEq/8Ax2j+w/Gv/Q6Wf/glX/47XZUUAcb/AGH41/6HSz/8Eq//AB2j+w/Gv/Q6Wf8A4JV/+O12VFAHG/2H41/6HSz/APBKv/x2j+w/Gv8A0Oln/wCCVf8A47XZUUAcb/YfjX/odLP/AMEq/wDx2j+w/Gv/AEOln/4JV/8AjtdlRQBxv9h+Nf8AodLP/wAEq/8Ax2j+w/Gv/Q6Wf/glX/47XZUUAcb/AGH41/6HSz/8Eq//AB2kOheNSP8AkdLP/wAEq/8Ax2uzooA5Twn4b1DRtY1fUtW1ePU7rUVgUlLQW4QRb8cBmznf+ldWOlFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQB//9k="}], "low_confidence_words": [{"word": "MED-2026-FORM-08", "confidence": 0.7346, "page": 1, "source": "ocr", "bbox": {"x0": 60.48, "top": 41.75, "x1": 105.12, "bottom": 45.71}, "reason": "ocr_uncertainty"}, {"word": "(WRITE", "confidence": 0.0985, "page": 1, "source": "ocr", "bbox": {"x0": 81.72, "top": 154.39, "x1": 105.84, "bottom": 158.71}, "reason": "ocr_uncertainty"}, {"word": "ON", "confidence": 0.0985, "page": 1, "source": "ocr", "bbox": {"x0": 98.28, "top": 151.87, "x1": 103.32, "bottom": 161.95}, "reason": "ocr_uncertainty"}, {"word": "seasonal", "confidence": 0.7555, "page": 1, "source": "ocr", "bbox": {"x0": 76.68, "top": 165.19, "x1": 94.68, "bottom": 176.34}, "reason": "ocr_uncertainty"}, {"word": "allergy", "confidence": 0.6388, "page": 1, "source": "ocr", "bbox": {"x0": 96.12, "top": 165.19, "x1": 111.24, "bottom": 176.34}, "reason": "ocr_uncertainty"}, {"word": "symptoms", "confidence": 0.6388, "page": 1, "source": "ocr", "bbox": {"x0": 112.32, "top": 169.15, "x1": 133.92, "bottom": 173.83}, "reason": "ocr_uncertainty"}, {"word": "STATUS:", "confidence": 0.8, "page": 1, "source": "ocr", "bbox": {"x0": 46.44, "top": 221.69, "x1": 64.44, "bottom": 225.65}, "reason": "ocr_uncertainty"}], "llm_suggestions": [{"page": 1, "word_index": 6, "original_word": "MED-2026-FORM-08", "suggested_word": "MED-2026-FORM-08", "action": "approve", "reason": "Adversarial Judge: Confirmed valid token spelling corroborated by image strokes.", "confidence": 0.7346, "verdict": "approve_accurate", "form_artifacts_detected": ["baseline_rule"]}, {"page": 1, "word_index": 15, "original_word": "(WRITE", "suggested_word": "(WRITE", "action": "approve", "reason": "Adversarial Judge: Confirmed valid token spelling corroborated by image strokes.", "confidence": 0.0985, "verdict": "approve_accurate", "form_artifacts_detected": ["baseline_rule"]}, {"page": 1, "word_index": 16, "original_word": "ON", "suggested_word": "ON", "action": "approve", "reason": "Adversarial Judge: Confirmed valid token spelling corroborated by image strokes.", "confidence": 0.0985, "verdict": "approve_accurate", "form_artifacts_detected": ["baseline_rule"]}, {"page": 1, "word_index": 21, "original_word": "seasonal", "suggested_word": "seasonal", "action": "approve", "reason": "Adversarial Judge: Confirmed valid token spelling corroborated by image strokes.", "confidence": 0.7555, "verdict": "approve_accurate", "form_artifacts_detected": ["baseline_rule"]}, {"page": 1, "word_index": 22, "original_word": "allergy", "suggested_word": "allergy", "action": "approve", "reason": "Adversarial Judge: Confirmed valid token spelling corroborated by image strokes.", "confidence": 0.6388, "verdict": "approve_accurate", "form_artifacts_detected": ["baseline_rule"]}, {"page": 1, "word_index": 23, "original_word": "symptoms", "suggested_word": "symptoms", "action": "approve", "reason": "Adversarial Judge: Confirmed valid token spelling corroborated by image strokes.", "confidence": 0.6388, "verdict": "approve_accurate", "form_artifacts_detected": ["baseline_rule"]}, {"page": 1, "word_index": 30, "original_word": "STATUS:", "suggested_word": "STATUS", "action": "correct", "reason": "OCR trailing colon artifact ':' removed from 'STATUS:'.", "confidence": 0.8, "verdict": "correct_form_artifact", "form_artifacts_detected": ["outer_box_border"]}]} /* __DATA_PAYLOAD_END__ */;
 
-  // LocalStorage Helpers
-  function getStored(key, defaultVal) {
+  const STORAGE_KEYS = {
+    theme: "pdf_extractor_theme",
+    apiKey: "pdf_gemini_api_key",
+    model: "pdf_gemini_model",
+    thinkingBudget: "pdf_gemini_thinking_budget",
+    preprocess: "pdf_gemini_preprocess",
+    workflowMode: "pdf_gemini_mode"
+  };
+
+  const VALID_THEMES = new Set(["light", "dark", "system"]);
+  const VALID_LLM_ACTIONS = new Set(["correct", "approve", "uncertain"]);
+  const STATUS_BAR_COLORS = {
+    corrected: "var(--status-corrected-bar)",
+    ai: "var(--status-ai-bar)",
+    high: "var(--status-high-bar)",
+    low: "var(--status-low-bar)"
+  };
+  const STATUS_CANVAS_COLORS = {
+    low: "#991b1b",
+    corrected: "#5b21b6",
+    ai: "#4338ca",
+    high: "#0f172a"
+  };
+  const MAX_IMAGE_CACHE_SIZE = 20;
+  const DEFAULT_PAGE_WIDTH = 612;
+  const DEFAULT_PAGE_HEIGHT = 792;
+  const DEFAULT_THRESHOLD = 0.85;
+  const DEFAULT_GEMINI_MODEL = "gemini-3.8-flash";
+  const DEFAULT_THINKING_BUDGET = 2048;
+  const MAX_THINKING_BUDGET = 8192;
+  const API_TIMEOUT_MS = 45000;
+  const MAX_UNDO_HISTORY = 20;
+  const TOAST_DURATION_MS = 4500;
+  const SEARCH_DEBOUNCE_MS = 120;
+  const NARROW_OCR_PAGE_WIDTH = 400;
+  const MIN_ZOOM = 0.25;
+  const MAX_ZOOM = 2.5;
+  const ZOOM_STEP = 0.15;
+  const FIT_MIN_ZOOM = 0.2;
+  const FIT_MAX_ZOOM = 2.0;
+
+  // Storage Helpers (localStorage for UI preferences, sessionStorage for API key)
+  function readStorage(storage, key, defaultVal) {
     try {
-      if (typeof window !== "undefined" && window.localStorage) {
-        return window.localStorage.getItem(key) || defaultVal;
+      if (storage) {
+        const val = storage.getItem(key);
+        return val !== null ? val : defaultVal;
       }
     } catch (e) {}
     return defaultVal;
   }
 
+  function getStored(key, defaultVal) {
+    return readStorage(window.localStorage, key, defaultVal);
+  }
+
   function setStored(key, val) {
     try {
-      if (typeof window !== "undefined" && window.localStorage) {
+      if (window.localStorage) {
         window.localStorage.setItem(key, val);
       }
     } catch (e) {}
   }
 
+  function getSessionStored(key, defaultVal) {
+    return readStorage(window.sessionStorage, key, defaultVal);
+  }
+
+  function setSessionStored(key, val) {
+    try {
+      if (window.sessionStorage) {
+        if (val) {
+          window.sessionStorage.setItem(key, val);
+        } else {
+          window.sessionStorage.removeItem(key);
+        }
+      }
+      if (window.localStorage) {
+        window.localStorage.removeItem(key);
+      }
+    } catch (e) {}
+  }
+
+  function normalizeThemePref(val) {
+    return VALID_THEMES.has(val) ? val : "system";
+  }
+
+  const systemDarkMedia =
+    typeof window !== "undefined" && typeof window.matchMedia === "function"
+      ? window.matchMedia("(prefers-color-scheme: dark)")
+      : null;
+
+  function resolveEffectiveTheme(pref) {
+    if (pref === "light" || pref === "dark") return pref;
+    return systemDarkMedia && systemDarkMedia.matches ? "dark" : "light";
+  }
+
+  const parsedInitialThinkingBudget = parseInt(getStored(STORAGE_KEYS.thinkingBudget, String(DEFAULT_THINKING_BUDGET)), 10);
+
   // Application Global State
   const state = {
-    data: JSON.parse(JSON.stringify(EMBEDDED_DATA)),
+    data: EMBEDDED_DATA,
     currentPage: 1,
-    threshold: 0.85,
+    threshold: DEFAULT_THRESHOLD,
     filterMode: "all", // "all", "low", "corrected", "ai"
     searchQuery: "",
     zoom: 1.0,
     selectedWordRef: null, // { pageNum, wordIndex }
-    correctionCount: 0,
-    aiCorrectionCount: 0,
-    theme: getStored("pdf_extractor_theme", "light"),
-    geminiApiKey: getStored("pdf_gemini_api_key", ""),
-    geminiModel: getStored("pdf_gemini_model", "gemini-3.8-flash"),
-    geminiThinkingBudget: parseInt(getStored("pdf_gemini_thinking_budget", "2048"), 10),
-    geminiPreprocess: getStored("pdf_gemini_preprocess", "true") === "true",
-    aiWorkflowMode: getStored("pdf_gemini_mode", "staged"), // "staged" (Option A) vs "direct" (Option B)
+    lowConfItems: [], // Internal list with wordIndex for UI navigation without polluting schema output
+    theme: normalizeThemePref(getStored(STORAGE_KEYS.theme, "system")),
+    geminiApiKey: getSessionStored(STORAGE_KEYS.apiKey, ""),
+    geminiModel: getStored(STORAGE_KEYS.model, DEFAULT_GEMINI_MODEL),
+    geminiThinkingBudget: Number.isFinite(parsedInitialThinkingBudget) && parsedInitialThinkingBudget >= 0
+      ? Math.min(MAX_THINKING_BUDGET, parsedInitialThinkingBudget)
+      : DEFAULT_THINKING_BUDGET,
+    geminiPreprocess: getStored(STORAGE_KEYS.preprocess, "true") === "true",
+    aiWorkflowMode: getStored(STORAGE_KEYS.workflowMode, "staged"), // "staged" vs "direct"
     aiSuggestions: [],
     historyStack: [],
-    activeSingleAiSuggestion: null
+    activeSingleAiSuggestion: null,
+    isBatchAiRunning: false,
+    docLoadId: 0
   };
 
-  // DOM Elements Cache
+  let renderedPageNum = null;
+  let paintedCanvasKey = null;
+
+  function getSuggestionWordIndex(s) {
+    if (!s || typeof s !== "object") return undefined;
+    if (typeof s.word_index === "number") return s.word_index;
+    if (typeof s.wordIndex === "number") return s.wordIndex;
+    return undefined;
+  }
+
+  function getWordStatus(w) {
+    if (w.human_corrected) return "corrected";
+    if (w.llm_corrected || w.llm_approved) return "ai";
+    if (w.confidence < state.threshold) return "low";
+    return "high";
+  }
+
+  function getWordBadgeText(w) {
+    if (w.human_corrected) return "Verified";
+    if (w.llm_corrected) return "AI Fix";
+    if (w.llm_approved) return "AI Approved";
+    return `${Math.round(w.confidence * 100)}%`;
+  }
+
+  function isWordHiddenByFilter(w, queryLower) {
+    if (state.filterMode === "low" && w.confidence >= state.threshold) return true;
+    if (state.filterMode === "corrected" && !w.human_corrected) return true;
+    if (state.filterMode === "ai" && !w.llm_corrected && !w.llm_approved) return true;
+    if (queryLower && !w.word.toLowerCase().includes(queryLower)) return true;
+    return false;
+  }
+
+  function appendNodes(container, nodes) {
+    if (typeof document.createDocumentFragment === "function") {
+      const frag = document.createDocumentFragment();
+      for (let i = 0; i < nodes.length; i++) frag.appendChild(nodes[i]);
+      container.appendChild(frag);
+      return;
+    }
+    for (let i = 0; i < nodes.length; i++) container.appendChild(nodes[i]);
+  }
+
+  function activateTab(tabId) {
+    dom.tabItems.forEach(t => t.classList.toggle("active", t.getAttribute("data-tab") === tabId));
+    dom.tabPanes.forEach(p => p.classList.toggle("active", p.id === tabId));
+  }
+
+  function getSelectedWord() {
+    if (!state.selectedWordRef) return null;
+    const { pageNum, wordIndex } = state.selectedWordRef;
+    const page = state.data.pages[pageNum - 1];
+    if (!page || !page.words[wordIndex]) return null;
+    return { pageNum, wordIndex, page, word: page.words[wordIndex] };
+  }
+
+  function closestFromEvent(e, selector) {
+    return e.target && typeof e.target.closest === "function" ? e.target.closest(selector) : null;
+  }
+
+  function refreshWorkspace({ rebuildText = false, dirtyPageNum = null } = {}) {
+    if (rebuildText) rebuildFullText(dirtyPageNum);
+    paintedCanvasKey = null;
+    recalculateMetrics();
+    renderVisualPage();
+    renderTextFlow();
+    renderAuditQueue();
+  }
+
   let dom = {};
 
   function queryElements() {
+    const themeBtnLight = document.getElementById("themeBtnLight");
+    const themeBtnDark = document.getElementById("themeBtnDark");
+    const themeBtnSystem = document.getElementById("themeBtnSystem");
+
     dom = {
-      themeToggleBtn: document.getElementById("themeToggleBtn"),
-      themeStatusLabel: document.getElementById("themeStatusLabel"),
-      themeIconSun: document.getElementById("themeIconSun"),
-      themeIconMoon: document.getElementById("themeIconMoon"),
+      themeBtnLight,
+      themeBtnDark,
+      themeBtnSystem,
+      themeButtons: [
+        { el: themeBtnLight, theme: "light" },
+        { el: themeBtnDark, theme: "dark" },
+        { el: themeBtnSystem, theme: "system" }
+      ].filter(item => item.el),
       thresholdSlider: document.getElementById("thresholdSlider"),
       thresholdNumberInput: document.getElementById("thresholdNumberInput"),
       thresholdBadge: document.getElementById("thresholdBadge"),
-      btnFilterAll: document.getElementById("btnFilterAll"),
-      btnFilterLow: document.getElementById("btnFilterLow"),
-      btnFilterCorrected: document.getElementById("btnFilterCorrected"),
-      btnFilterAi: document.getElementById("btnFilterAi"),
       filterBtns: document.querySelectorAll(".filter-btn"),
       countAll: document.getElementById("countAll"),
       countLow: document.getElementById("countLow"),
@@ -1912,7 +2189,6 @@ body {
       kpiLowConf: document.getElementById("kpiLowConf"),
       kpiCorrections: document.getElementById("kpiCorrections"),
       kpiAiCorrections: document.getElementById("kpiAiCorrections"),
-      kpiAiBadge: document.getElementById("kpiAiBadge"),
       zoomInBtn: document.getElementById("zoomInBtn"),
       zoomOutBtn: document.getElementById("zoomOutBtn"),
       zoomResetBtn: document.getElementById("zoomResetBtn"),
@@ -1985,82 +2261,115 @@ body {
       btnCancelSettings: document.getElementById("btnCancelSettings"),
       btnSaveGeminiSettings: document.getElementById("btnSaveGeminiSettings"),
       fileInput: document.getElementById("fileInput"),
+      loadJsonBtn: document.getElementById("loadJsonBtn"),
+      undoBtn: document.getElementById("undoBtn"),
       exportJsonBtn: document.getElementById("exportJsonBtn"),
       viewJsonBtn: document.getElementById("viewJsonBtn"),
       jsonModal: document.getElementById("jsonModal"),
+      jsonModalCode: document.getElementById("jsonModalCode"),
       closeModalBtn: document.getElementById("closeModalBtn"),
       copyJsonBtn: document.getElementById("copyJsonBtn")
     };
   }
 
-  // Theme Management
-  function applyTheme(theme) {
-    state.theme = theme;
-    setStored("pdf_extractor_theme", theme);
-    document.documentElement.setAttribute("data-theme", theme);
-    document.body.setAttribute("data-theme", theme);
+  // Theme Management (Light / Dark / System)
+  function applyTheme(themePref, { persist = true } = {}) {
+    const pref = normalizeThemePref(themePref);
+    const effective = resolveEffectiveTheme(pref);
+    state.theme = pref;
+    if (persist) {
+      setStored(STORAGE_KEYS.theme, pref);
+    }
+    document.documentElement.setAttribute("data-theme", effective);
+    document.documentElement.setAttribute("data-theme-pref", pref);
+    if (document.body) {
+      document.body.setAttribute("data-theme", effective);
+      document.body.setAttribute("data-theme-pref", pref);
+    }
 
-    if (dom.themeStatusLabel) {
-      const isDark = theme === "dark";
-      dom.themeStatusLabel.textContent = isDark ? "Dark Mode" : "Light Mode";
-      if (dom.themeToggleBtn) {
-        dom.themeToggleBtn.classList.toggle("active", isDark);
-      }
-      if (dom.themeIconSun && dom.themeIconMoon) {
-        dom.themeIconSun.style.display = isDark ? "block" : "none";
-        dom.themeIconMoon.style.display = isDark ? "none" : "block";
+    (dom.themeButtons || []).forEach(({ el, theme }) => {
+      const isActive = theme === pref;
+      el.classList.toggle("active", isActive);
+      el.setAttribute("aria-pressed", isActive ? "true" : "false");
+    });
+  }
+
+  function getConfidenceTierLabel(meanConf) {
+    if (meanConf >= 0.95) return "Certain";
+    if (meanConf >= 0.85) return "Good";
+    return "Audit";
+  }
+
+  function renderKpiAndBadges({ wordCount, lowConfCount, correctedCount, aiTotalCount }) {
+    if (dom.kpiTotalWords) dom.kpiTotalWords.textContent = wordCount;
+    if (dom.kpiMeanConf) {
+      const meanConf = state.data.metadata.mean_confidence;
+      dom.kpiMeanConf.textContent = (meanConf * 100).toFixed(1) + "%";
+      if (dom.kpiMeanConfBadge) {
+        dom.kpiMeanConfBadge.textContent = getConfidenceTierLabel(meanConf);
+        dom.kpiMeanConfBadge.className = `kpi-badge ${meanConf >= 0.85 ? "high" : "low"}`;
       }
     }
-    renderVisualPage();
+    if (dom.kpiLowConf) dom.kpiLowConf.textContent = lowConfCount;
+    if (dom.kpiCorrections) dom.kpiCorrections.textContent = correctedCount;
+    if (dom.kpiAiCorrections) dom.kpiAiCorrections.textContent = aiTotalCount;
+    if (dom.kpiFilename) dom.kpiFilename.textContent = state.data.metadata.filename || "document.pdf";
+
+    if (dom.countAll) dom.countAll.textContent = wordCount;
+    if (dom.countLow) dom.countLow.textContent = lowConfCount;
+    if (dom.countCorrected) dom.countCorrected.textContent = correctedCount;
+    if (dom.countAi) dom.countAi.textContent = aiTotalCount;
+    if (dom.auditTabBadge) dom.auditTabBadge.textContent = lowConfCount;
   }
 
-  function toggleTheme() {
-    applyTheme(state.theme === "dark" ? "light" : "dark");
-  }
-
-  // Recalculate Metrics and Low Confidence Lists
-  function recalculateMetrics() {
+  function recalculateMetrics({ skipJsonTab = false } = {}) {
     let lowConfCount = 0;
     let correctedCount = 0;
-    let aiCount = 0;
+    let llmCorrectedCount = 0;
+    let llmApprovedCount = 0;
     let sumConfidence = 0;
     let wordCount = 0;
     let minConfidence = 1.0;
     const lowConfList = [];
+    const lowConfItems = [];
 
     state.data.pages.forEach(page => {
       let pageSumConf = 0;
       let pageWordCount = 0;
       page.words.forEach((w, idx) => {
+        if (!w.word || !w.word.trim()) {
+          if (w.llm_corrected) llmCorrectedCount++;
+          return;
+        }
         wordCount++;
         pageWordCount++;
         sumConfidence += w.confidence;
         pageSumConf += w.confidence;
-        if (w.confidence < minConfidence) {
-          minConfidence = w.confidence;
-        }
-        if (w.human_corrected) {
-          correctedCount++;
-        }
-        if (w.llm_corrected || w.llm_approved) {
-          aiCount++;
-        }
+        if (w.confidence < minConfidence) minConfidence = w.confidence;
+        if (w.human_corrected) correctedCount++;
+        if (w.llm_corrected) llmCorrectedCount++;
+        if (w.llm_approved) llmApprovedCount++;
         if (w.confidence < state.threshold) {
           lowConfCount++;
-          lowConfList.push({
+          const reason = w.source === "ocr" ? "ocr_uncertainty" : "encoding_anomaly";
+          const baseEntry = {
             word: w.word,
             confidence: w.confidence,
             page: page.page_number,
-            wordIndex: idx,
             source: w.source,
-            bbox: w.bbox
-          });
+            bbox: w.bbox,
+            reason
+          };
+          lowConfList.push(baseEntry);
+          lowConfItems.push(Object.assign({ wordIndex: idx }, baseEntry));
         }
       });
       page.word_count = pageWordCount;
       page.mean_confidence = pageWordCount > 0 ? Number((pageSumConf / pageWordCount).toFixed(4)) : 1.0;
     });
 
+    const aiTotalCount = llmCorrectedCount + llmApprovedCount;
+    state.lowConfItems = lowConfItems;
     state.data.low_confidence_words = lowConfList;
     state.data.metadata.low_confidence_count = lowConfCount;
     state.data.metadata.low_confidence_threshold = state.threshold;
@@ -2068,64 +2377,58 @@ body {
     state.data.metadata.mean_confidence = wordCount > 0 ? Number((sumConfidence / wordCount).toFixed(4)) : 1.0;
     state.data.metadata.min_confidence = wordCount > 0 ? Number(minConfidence.toFixed(4)) : 1.0;
     state.data.metadata.human_corrections_count = correctedCount;
-    state.data.metadata.llm_corrections_count = aiCount;
-    state.data.metadata.llm_model = state.geminiModel;
-    state.correctionCount = correctedCount;
-    state.aiCorrectionCount = aiCount;
-
-    // Update KPI Card Displays
-    if (dom.kpiTotalWords) dom.kpiTotalWords.textContent = wordCount;
-    if (dom.kpiMeanConf) {
-      const meanPct = (state.data.metadata.mean_confidence * 100).toFixed(1);
-      dom.kpiMeanConf.textContent = meanPct + "%";
-      if (dom.kpiMeanConfBadge) {
-        dom.kpiMeanConfBadge.textContent = state.data.metadata.mean_confidence >= 0.95 ? "Certain" : (state.data.metadata.mean_confidence >= 0.85 ? "Good" : "Audit");
-        dom.kpiMeanConfBadge.className = `kpi-badge ${state.data.metadata.mean_confidence >= 0.85 ? "high" : "low"}`;
-      }
+    state.data.metadata.llm_corrections_count = llmCorrectedCount;
+    state.data.metadata.llm_approved_count = llmApprovedCount;
+    if (aiTotalCount > 0 && !state.data.metadata.llm_model) {
+      state.data.metadata.llm_model = state.geminiModel;
     }
-    if (dom.kpiLowConf) dom.kpiLowConf.textContent = lowConfCount;
-    if (dom.kpiCorrections) dom.kpiCorrections.textContent = correctedCount;
-    if (dom.kpiAiCorrections) dom.kpiAiCorrections.textContent = aiCount;
-    if (dom.kpiFilename) dom.kpiFilename.textContent = state.data.metadata.filename || "document.pdf";
 
-    // Update Filter Button Count Badges & Audit Badge
-    if (dom.countAll) dom.countAll.textContent = wordCount;
-    if (dom.countLow) dom.countLow.textContent = lowConfCount;
-    if (dom.countCorrected) dom.countCorrected.textContent = correctedCount;
-    if (dom.countAi) dom.countAi.textContent = aiCount;
-    if (dom.auditTabBadge) dom.auditTabBadge.textContent = lowConfCount;
-
+    renderKpiAndBadges({ wordCount, lowConfCount, correctedCount, aiTotalCount });
     renderFullTextTab();
-    renderJsonTab();
+    if (!skipJsonTab) renderJsonTab();
   }
 
-  // Render Full Text Tab
   function renderFullTextTab() {
     if (dom.fullTextDisplay) {
       dom.fullTextDisplay.value = state.data.full_text || "";
     }
   }
 
-  // Render JSON Output Tab
-  function renderJsonTab() {
+  function renderJsonTab(preSerializedJson = null) {
     if (dom.jsonTabCodeDisplay) {
-      dom.jsonTabCodeDisplay.textContent = JSON.stringify(state.data, null, 2);
+      dom.jsonTabCodeDisplay.textContent = preSerializedJson !== null ? preSerializedJson : JSON.stringify(state.data, null, 2);
     }
   }
 
-  // Threshold and Filter Updates
-  function setGlobalThreshold(val) {
-    const num = Math.max(0.0, Math.min(1.0, parseFloat(val) || 0.0));
-    state.threshold = Number(num.toFixed(2));
+  function setGlobalThreshold(val, { force = false } = {}) {
+    const parsed = parseFloat(val);
+    const num = Number.isFinite(parsed) ? Math.max(0.0, Math.min(1.0, parsed)) : DEFAULT_THRESHOLD;
+    const nextThreshold = Number(num.toFixed(2));
+    const unchanged = nextThreshold === state.threshold;
+    state.threshold = nextThreshold;
 
     if (dom.thresholdSlider) dom.thresholdSlider.value = state.threshold;
     if (dom.thresholdNumberInput) dom.thresholdNumberInput.value = state.threshold;
     if (dom.thresholdBadge) dom.thresholdBadge.textContent = `${Math.round(state.threshold * 100)}%`;
 
-    recalculateMetrics();
-    renderVisualPage();
-    renderTextFlow();
-    renderAuditQueue();
+    if (unchanged && !force) return;
+    refreshWorkspace();
+  }
+
+  function updateFilterBanner(mode) {
+    if (!dom.filterNotificationBanner) return;
+    if (mode === "all") {
+      dom.filterNotificationBanner.style.display = "none";
+      return;
+    }
+    dom.filterNotificationBanner.style.display = "flex";
+    if (!dom.filterNotificationText) return;
+    const modeLabels = {
+      low: `Showing tokens scoring strictly below ${Math.round(state.threshold * 100)}% threshold`,
+      corrected: "Showing human-corrected word tokens",
+      ai: "Showing LLM-verified and AI-corrected tokens"
+    };
+    dom.filterNotificationText.textContent = modeLabels[mode] || "Showing filtered tokens";
   }
 
   function setFilterMode(mode) {
@@ -2133,51 +2436,135 @@ body {
     dom.filterBtns.forEach(btn => {
       btn.classList.toggle("active", btn.getAttribute("data-filter") === mode);
     });
-
-    if (dom.filterNotificationBanner) {
-      if (mode === "all") {
-        dom.filterNotificationBanner.style.display = "none";
-      } else {
-        dom.filterNotificationBanner.style.display = "flex";
-        if (dom.filterNotificationText) {
-          const modeLabels = {
-            low: `Showing tokens scoring strictly below ${Math.round(state.threshold * 100)}% threshold`,
-            corrected: "Showing human-corrected word tokens",
-            ai: "Showing LLM-verified and AI-corrected tokens"
-          };
-          dom.filterNotificationText.textContent = modeLabels[mode] || "Showing filtered tokens";
-        }
-      }
-    }
-
+    updateFilterBanner(mode);
     renderVisualPage();
     renderTextFlow();
   }
 
-  // In-memory cache for rendered original PDF page images
+  // Bounded LRU cache for decoded PDF page images, keyed by page_number for the active document
   const pageImageCache = new Map();
 
-  // Auto-fit document inside viewport
-  function autoFitPage(mode = "width") {
+  function getCachedPageImage(page, onLoad) {
+    const key = page.page_number;
+    let img = pageImageCache.get(key);
+    if (img) {
+      // Refresh LRU position
+      pageImageCache.delete(key);
+      pageImageCache.set(key, img);
+      return img;
+    }
+    img = new Image();
+    if (onLoad) img.onload = () => onLoad(img);
+    img.src = page.image_data;
+    pageImageCache.set(key, img);
+    if (pageImageCache.size > MAX_IMAGE_CACHE_SIZE) {
+      const oldestKey = pageImageCache.keys().next().value;
+      pageImageCache.delete(oldestKey);
+    }
+    return img;
+  }
+
+  function applyZoomTransform() {
+    const page = state.data && state.data.pages ? state.data.pages[state.currentPage - 1] : null;
+    if (!page) return;
+    const width = page.width || DEFAULT_PAGE_WIDTH;
+    const height = page.height || DEFAULT_PAGE_HEIGHT;
+    if (dom.sheetWrapper) {
+      dom.sheetWrapper.style.width = width + "px";
+      dom.sheetWrapper.style.height = height + "px";
+      dom.sheetWrapper.style.transform = `scale(${state.zoom})`;
+    }
+    if (dom.viewportInner) {
+      dom.viewportInner.style.width = Math.round(width * state.zoom) + "px";
+      dom.viewportInner.style.height = Math.round(height * state.zoom) + "px";
+    }
+    if (dom.zoomLabel) {
+      dom.zoomLabel.textContent = `${Math.round(state.zoom * 100)}%`;
+    }
+  }
+
+  function computeFitZoom(mode = "width") {
     if (!state.data || !state.data.pages || !state.data.pages.length || !dom.canvasViewport) return;
     const page = state.data.pages[state.currentPage - 1];
     if (!page) return;
-    const width = page.width || 612;
-    const height = page.height || 792;
+    const width = page.width || DEFAULT_PAGE_WIDTH;
+    const height = page.height || DEFAULT_PAGE_HEIGHT;
     const vpWidth = Math.max(200, dom.canvasViewport.clientWidth - 48);
     const vpHeight = Math.max(200, dom.canvasViewport.clientHeight - 48);
 
-    if (mode === "page" && vpHeight > 100) {
-      const scaleX = vpWidth / width;
-      const scaleY = vpHeight / height;
-      state.zoom = Math.max(0.2, Math.min(2.0, Math.floor(Math.min(scaleX, scaleY) * 100) / 100));
-    } else {
-      state.zoom = Math.max(0.2, Math.min(2.0, Math.floor((vpWidth / width) * 100) / 100));
-    }
-    renderVisualPage();
+    const rawScale = (mode === "page" && vpHeight > 100)
+      ? Math.min(vpWidth / width, vpHeight / height)
+      : (vpWidth / width);
+    state.zoom = Math.max(FIT_MIN_ZOOM, Math.min(FIT_MAX_ZOOM, Math.floor(rawScale * 100) / 100));
   }
 
-  // Render Visual PDF Sheet & Canvas
+  function autoFitPage(mode = "width") {
+    computeFitZoom(mode);
+    applyZoomTransform();
+  }
+
+  function drawPageCanvas(page, width, height, queryLower) {
+    const ctx = dom.pdfCanvas.getContext("2d");
+
+    if (page.image_data) {
+      const canvasKey = `${state.docLoadId}:${page.page_number}:${width}x${height}`;
+      const loadId = state.docLoadId;
+      const targetPageNum = page.page_number;
+      const cachedImg = getCachedPageImage(page, (loadedImg) => {
+        if (state.docLoadId !== loadId || state.currentPage !== targetPageNum) return;
+        ctx.clearRect(0, 0, width, height);
+        ctx.drawImage(loadedImg, 0, 0, width, height);
+        paintedCanvasKey = canvasKey;
+      });
+      if (cachedImg.complete && cachedImg.naturalWidth > 0) {
+        if (paintedCanvasKey !== canvasKey) {
+          ctx.clearRect(0, 0, width, height);
+          ctx.drawImage(cachedImg, 0, 0, width, height);
+          paintedCanvasKey = canvasKey;
+        }
+      } else {
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, width, height);
+        paintedCanvasKey = null;
+      }
+      return;
+    }
+
+    paintedCanvasKey = null;
+    const isMonospace = page.page_type === "ocr" || width < NARROW_OCR_PAGE_WIDTH;
+    ctx.fillStyle = isMonospace ? "#fcfbfa" : "#ffffff";
+    ctx.fillRect(0, 0, width, height);
+    ctx.strokeStyle = "#cbd5e1";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(0, 0, width, height);
+
+    let lastFont = "";
+    let lastFillStyle = "";
+    const fontFamily = isMonospace
+      ? 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Courier New", monospace'
+      : '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+
+    page.words.forEach(w => {
+      const box = w.bbox;
+      const boxHeight = Math.max(10, box.bottom - box.top);
+      const fontSize = Math.max(8.5, Math.min(boxHeight * 0.85, 16));
+      const nextFont = `600 ${fontSize}px ${fontFamily}`;
+      if (nextFont !== lastFont) {
+        ctx.font = nextFont;
+        lastFont = nextFont;
+      }
+
+      const nextFill = isWordHiddenByFilter(w, queryLower)
+        ? "rgba(15, 23, 42, 0.12)"
+        : STATUS_CANVAS_COLORS[getWordStatus(w)];
+      if (nextFill !== lastFillStyle) {
+        ctx.fillStyle = nextFill;
+        lastFillStyle = nextFill;
+      }
+      ctx.fillText(w.word, box.x0, box.bottom - 2);
+    });
+  }
+
   function renderVisualPage() {
     const page = state.data.pages[state.currentPage - 1];
     if (!page || !dom.pdfCanvas) return;
@@ -2186,27 +2573,17 @@ body {
       dom.pageIndicator.textContent = `Page ${state.currentPage} of ${state.data.pages.length}`;
     }
 
-    const width = page.width || 612;
-    const height = page.height || 792;
-
-    dom.pdfCanvas.width = width;
-    dom.pdfCanvas.height = height;
-    dom.sheetWrapper.style.width = width + "px";
-    dom.sheetWrapper.style.height = height + "px";
-    dom.sheetWrapper.style.transform = `scale(${state.zoom})`;
-
-    if (dom.viewportInner) {
-      dom.viewportInner.style.width = Math.round(width * state.zoom) + "px";
-      dom.viewportInner.style.height = Math.round(height * state.zoom) + "px";
+    const width = page.width || DEFAULT_PAGE_WIDTH;
+    const height = page.height || DEFAULT_PAGE_HEIGHT;
+    if (dom.pdfCanvas.width !== width || dom.pdfCanvas.height !== height) {
+      dom.pdfCanvas.width = width;
+      dom.pdfCanvas.height = height;
+      paintedCanvasKey = null;
     }
+    applyZoomTransform();
 
-    if (dom.zoomLabel) {
-      dom.zoomLabel.textContent = `${Math.round(state.zoom * 100)}%`;
-    }
-
-    // Update Modality Badge
     if (dom.pageModalityBadge) {
-      if (page.page_type === "ocr" || width < 400) {
+      if (page.page_type === "ocr" || width < NARROW_OCR_PAGE_WIDTH) {
         dom.pageModalityBadge.textContent = "Scanned OCR";
         dom.pageModalityBadge.className = "kpi-badge low";
       } else if (state.data.pages.length > 1) {
@@ -2218,117 +2595,35 @@ body {
       }
     }
 
-    const ctx = dom.pdfCanvas.getContext("2d");
+    const queryLower = state.searchQuery.toLowerCase();
+    drawPageCanvas(page, width, height, queryLower);
 
-    if (page.image_data) {
-      // High-fidelity rendering of original PDF page (digital, scanned, handwriting, stamps, tables)
-      let cachedImg = pageImageCache.get(page.image_data);
-      if (!cachedImg) {
-        cachedImg = new Image();
-        cachedImg.onload = () => {
-          ctx.clearRect(0, 0, width, height);
-          ctx.drawImage(cachedImg, 0, 0, width, height);
-        };
-        cachedImg.src = page.image_data;
-        pageImageCache.set(page.image_data, cachedImg);
-      }
-
-      if (cachedImg.complete && cachedImg.naturalWidth > 0) {
-        ctx.clearRect(0, 0, width, height);
-        ctx.drawImage(cachedImg, 0, 0, width, height);
-      } else {
-        ctx.fillStyle = "#ffffff";
-        ctx.fillRect(0, 0, width, height);
-      }
-    } else {
-      // Clean fallback vector text canvas rendering
-      ctx.fillStyle = (page.page_type === "ocr" || width < 400) ? "#fcfbfa" : "#ffffff";
-      ctx.fillRect(0, 0, width, height);
-
-      ctx.strokeStyle = "#cbd5e1";
-      ctx.lineWidth = 1;
-      ctx.strokeRect(0, 0, width, height);
-
-      const isMonospace = page.page_type === "ocr" || width < 400;
-
-      // Render fallback text on canvas
-      page.words.forEach(w => {
-        const box = w.bbox;
-        const boxHeight = Math.max(10, box.bottom - box.top);
-        const fontSize = Math.max(8.5, Math.min(boxHeight * 0.85, 16));
-        ctx.font = isMonospace
-          ? `600 ${fontSize}px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Courier New", monospace`
-          : `600 ${fontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
-
-        let isDimmed = false;
-        if (state.filterMode === "low" && w.confidence >= state.threshold) isDimmed = true;
-        else if (state.filterMode === "corrected" && !w.human_corrected) isDimmed = true;
-        else if (state.filterMode === "ai" && !w.llm_corrected && !w.llm_approved) isDimmed = true;
-
-        if (isDimmed) {
-          ctx.fillStyle = "rgba(15, 23, 42, 0.12)";
-        } else if (w.confidence < state.threshold) {
-          ctx.fillStyle = "#991b1b"; // Dark red for low confidence
-        } else if (w.human_corrected) {
-          ctx.fillStyle = "#5b21b6"; // Purple for manual corrected
-        } else if (w.llm_corrected || w.llm_approved) {
-          ctx.fillStyle = "#4338ca"; // Indigo for AI corrected/approved
-        } else {
-          ctx.fillStyle = "#0f172a";
-        }
-
-        ctx.fillText(w.word, box.x0, box.bottom - 2);
-      });
-    }
-
-    // Rebuild Bounding Box Overlays
+    // Rebuild Bounding Box Overlays in a single batched DOM append
     dom.overlayContainer.innerHTML = "";
+    const overlayNodes = [];
+    const sel = state.selectedWordRef;
 
     page.words.forEach((w, idx) => {
       const box = w.bbox;
-      const isLow = w.confidence < state.threshold;
-      const isSelected = state.selectedWordRef && state.selectedWordRef.pageNum === state.currentPage && state.selectedWordRef.wordIndex === idx;
-
-      let isDimmed = false;
-      if (state.filterMode === "low" && !isLow) isDimmed = true;
-      if (state.filterMode === "corrected" && !w.human_corrected) isDimmed = true;
-      if (state.filterMode === "ai" && !w.llm_corrected && !w.llm_approved) isDimmed = true;
-      if (state.searchQuery && !w.word.toLowerCase().includes(state.searchQuery.toLowerCase())) isDimmed = true;
-
+      const isSelected = sel && sel.pageNum === state.currentPage && sel.wordIndex === idx;
       const boxEl = document.createElement("div");
       boxEl.className = "bbox-box";
-
-      if (w.human_corrected) {
-        boxEl.classList.add("corrected");
-      } else if (w.llm_corrected || w.llm_approved) {
-        boxEl.classList.add("ai");
-      } else if (isLow) {
-        boxEl.classList.add("low");
-      } else {
-        boxEl.classList.add("high");
-      }
-
+      boxEl.classList.add(getWordStatus(w));
       if (isSelected) boxEl.classList.add("selected");
-      if (isDimmed) boxEl.classList.add("dimmed");
+      if (isWordHiddenByFilter(w, queryLower)) boxEl.classList.add("dimmed");
 
+      boxEl.setAttribute("data-word-index", String(idx));
       boxEl.style.left = box.x0 + "px";
       boxEl.style.top = box.top + "px";
       boxEl.style.width = Math.max(8, box.x1 - box.x0) + "px";
       boxEl.style.height = Math.max(10, box.bottom - box.top) + "px";
-
-      const badgeText = w.human_corrected ? "Verified" : (w.llm_corrected ? "AI Fix" : (w.llm_approved ? "AI Approved" : `${Math.round(w.confidence * 100)}%`));
-      boxEl.title = `Word: "${w.word}"\nConfidence: ${(w.confidence * 100).toFixed(1)}%\nStatus: ${badgeText}\nSource: ${w.source}`;
-
-      boxEl.addEventListener("click", (e) => {
-        e.stopPropagation();
-        selectWord(state.currentPage, idx);
-      });
-
-      dom.overlayContainer.appendChild(boxEl);
+      boxEl.title = `Word: "${w.word}"\nConfidence: ${(w.confidence * 100).toFixed(1)}%\nStatus: ${getWordBadgeText(w)}\nSource: ${w.source}`;
+      overlayNodes.push(boxEl);
     });
+    appendNodes(dom.overlayContainer, overlayNodes);
+    renderedPageNum = state.currentPage;
   }
 
-  // Render Token Flow Chips in Tab 1
   function renderTextFlow() {
     if (!dom.tokenFlowContainer) return;
     dom.tokenFlowContainer.innerHTML = "";
@@ -2336,65 +2631,53 @@ body {
     const page = state.data.pages[state.currentPage - 1];
     if (!page) return;
 
+    const queryLower = state.searchQuery.toLowerCase();
+    const sel = state.selectedWordRef;
+    const nodes = [];
+
     page.words.forEach((w, idx) => {
-      const isSelected = state.selectedWordRef && state.selectedWordRef.pageNum === state.currentPage && state.selectedWordRef.wordIndex === idx;
-      const isLow = w.confidence < state.threshold;
-
-      let isHidden = false;
-      if (state.filterMode === "low" && !isLow) isHidden = true;
-      if (state.filterMode === "corrected" && !w.human_corrected) isHidden = true;
-      if (state.filterMode === "ai" && !w.llm_corrected && !w.llm_approved) isHidden = true;
-      if (state.searchQuery && !w.word.toLowerCase().includes(state.searchQuery.toLowerCase())) isHidden = true;
-
+      const isSelected = sel && sel.pageNum === state.currentPage && sel.wordIndex === idx;
       const span = document.createElement("span");
       span.className = "token-word";
-
-      if (w.human_corrected) {
-        span.classList.add("corrected");
-      } else if (w.llm_corrected || w.llm_approved) {
-        span.classList.add("ai");
-      } else if (isLow) {
-        span.classList.add("low");
-      } else {
-        span.classList.add("high");
-      }
-
+      span.classList.add(getWordStatus(w));
       if (isSelected) span.classList.add("selected");
-      if (isHidden) span.style.display = "none";
+      if (isWordHiddenByFilter(w, queryLower)) span.style.display = "none";
 
+      span.setAttribute("data-word-index", String(idx));
       span.textContent = w.word;
       span.title = `Page ${state.currentPage} | ${(w.confidence * 100).toFixed(1)}%`;
-
-      span.addEventListener("click", () => {
-        selectWord(state.currentPage, idx);
-      });
-
-      dom.tokenFlowContainer.appendChild(span);
-      dom.tokenFlowContainer.appendChild(document.createTextNode(" "));
+      nodes.push(span, document.createTextNode(" "));
     });
+    appendNodes(dom.tokenFlowContainer, nodes);
   }
 
-  // Render Audit Queue List & Staged AI Table
+  function renderAiQueueHeader(suggestions) {
+    if (suggestions.length === 0) {
+      if (dom.aiQueueBanner) dom.aiQueueBanner.style.display = "none";
+      if (dom.aiSuggestionsTableWrapper) dom.aiSuggestionsTableWrapper.style.display = "none";
+      return;
+    }
+
+    if (dom.aiQueueBanner) dom.aiQueueBanner.style.display = "flex";
+    if (dom.aiSuggestionsTableWrapper) dom.aiSuggestionsTableWrapper.style.display = "block";
+    if (dom.aiQueueStatusText) {
+      let correctCount = 0;
+      let approveCount = 0;
+      for (let i = 0; i < suggestions.length; i++) {
+        if (suggestions[i].action === "correct") correctCount++;
+        else if (suggestions[i].action === "approve") approveCount++;
+      }
+      dom.aiQueueStatusText.textContent = `Gemini (${state.geminiModel}): ${correctCount} corrections, ${approveCount} approvals staged for review.`;
+    }
+    renderAiReviewTable(suggestions);
+  }
+
   function renderAuditQueue() {
     if (!dom.auditListContainer) return;
     dom.auditListContainer.innerHTML = "";
-    const list = state.data.low_confidence_words || [];
-
-    // Check if AI suggestions exist
+    const list = state.lowConfItems || [];
     const suggestions = state.aiSuggestions || [];
-    if (suggestions.length > 0) {
-      if (dom.aiQueueBanner) dom.aiQueueBanner.style.display = "flex";
-      if (dom.aiSuggestionsTableWrapper) dom.aiSuggestionsTableWrapper.style.display = "block";
-      if (dom.aiQueueStatusText) {
-        const correctCount = suggestions.filter(s => s.action === "correct").length;
-        const approveCount = suggestions.filter(s => s.action === "approve").length;
-        dom.aiQueueStatusText.textContent = `Gemini (${state.geminiModel}): ${correctCount} corrections, ${approveCount} approvals staged for review.`;
-      }
-      renderAiReviewTable(suggestions);
-    } else {
-      if (dom.aiQueueBanner) dom.aiQueueBanner.style.display = "none";
-      if (dom.aiSuggestionsTableWrapper) dom.aiSuggestionsTableWrapper.style.display = "none";
-    }
+    renderAiQueueHeader(suggestions);
 
     if (list.length === 0 && suggestions.length === 0) {
       if (dom.auditEmptyState) dom.auditEmptyState.style.display = "block";
@@ -2403,48 +2686,38 @@ body {
 
     if (dom.auditEmptyState) dom.auditEmptyState.style.display = "none";
 
+    const sel = state.selectedWordRef;
+    const rows = [];
     list.forEach((item) => {
       const itemEl = document.createElement("div");
       itemEl.className = "audit-item-row";
-      const isSelected = state.selectedWordRef && state.selectedWordRef.pageNum === item.page && state.selectedWordRef.wordIndex === item.wordIndex;
-      if (isSelected) itemEl.classList.add("selected");
+      itemEl.setAttribute("data-page", String(item.page));
+      itemEl.setAttribute("data-word-index", String(item.wordIndex));
+      if (sel && sel.pageNum === item.page && sel.wordIndex === item.wordIndex) {
+        itemEl.classList.add("selected");
+      }
 
       const confPercent = (item.confidence * 100).toFixed(1) + "%";
-
       itemEl.innerHTML = `
         <div>
           <div class="audit-word-title">${escapeHtml(item.word)}</div>
-          <div class="audit-meta-info">Page ${item.page} | Source: ${item.source}</div>
+          <div class="audit-meta-info">Page ${escapeHtml(item.page)} | Source: ${escapeHtml(item.source)}</div>
         </div>
         <div style="display: flex; align-items: center; gap: 8px;">
-          <span class="kpi-badge low">${confPercent}</span>
+          <span class="kpi-badge low">${escapeHtml(confPercent)}</span>
           <button class="btn btn-sm" data-action="inspect">Inspect</button>
         </div>
       `;
-
-      const inspectBtn = itemEl.querySelector('[data-action="inspect"]');
-      if (inspectBtn) {
-        inspectBtn.addEventListener("click", (e) => {
-          e.stopPropagation();
-          if (state.currentPage !== item.page) state.currentPage = item.page;
-          selectWord(item.page, item.wordIndex);
-        });
-      }
-
-      itemEl.addEventListener("click", () => {
-        if (state.currentPage !== item.page) state.currentPage = item.page;
-        selectWord(item.page, item.wordIndex);
-      });
-
-      dom.auditListContainer.appendChild(itemEl);
+      rows.push(itemEl);
     });
+    appendNodes(dom.auditListContainer, rows);
   }
 
-  // Render Staged AI Review Table
   function renderAiReviewTable(suggestions) {
     if (!dom.aiReviewTableBody) return;
     dom.aiReviewTableBody.innerHTML = "";
 
+    const rows = [];
     suggestions.forEach((s, idx) => {
       const tr = document.createElement("tr");
       const isCorrect = s.action === "correct";
@@ -2466,33 +2739,61 @@ body {
           <button class="btn btn-sm" data-ai-action="jump" data-index="${idx}">Jump</button>
         </td>
       `;
-
-      const applyBtn = tr.querySelector('[data-ai-action="apply"]');
-      if (applyBtn) {
-        applyBtn.addEventListener("click", () => {
-          applySingleAiSuggestion(idx);
-        });
-      }
-
-      const jumpBtn = tr.querySelector('[data-ai-action="jump"]');
-      if (jumpBtn) {
-        jumpBtn.addEventListener("click", () => {
-          state.currentPage = s.page;
-          selectWord(s.page, s.wordIndex);
-        });
-      }
-
-      dom.aiReviewTableBody.appendChild(tr);
+      rows.push(tr);
     });
+    appendNodes(dom.aiReviewTableBody, rows);
   }
 
-  // Select a Word Token & Open Inspector Card
-  function selectWord(pageNum, wordIndex) {
+  function renderInspectorPatch(pageNum, wordIndex, page, item) {
+    if (!dom.inspPatchContainer) return;
+    if (!page.image_data || !item.bbox) {
+      dom.inspPatchContainer.style.display = "none";
+      return;
+    }
+    const rawCrop = cropWordImage(pageNum, item.bbox, 6);
+    if (!rawCrop) {
+      dom.inspPatchContainer.style.display = "none";
+      return;
+    }
+
+    dom.inspPatchContainer.style.display = "block";
+    const uri = "data:image/jpeg;base64," + rawCrop;
+    dom.inspRawPatchImg.src = uri;
+    dom.inspEnhancedPatchImg.src = uri;
+
+    if (!dom.inspDetectedArtifactsBadge) return;
+    const sug = (state.aiSuggestions || []).find(s => s.page === pageNum && getSuggestionWordIndex(s) === wordIndex);
+    if (sug && sug.form_artifacts_detected && sug.form_artifacts_detected.length) {
+      dom.inspDetectedArtifactsBadge.textContent = "Form Artifacts: " + sug.form_artifacts_detected.join(", ");
+      dom.inspDetectedArtifactsBadge.style.display = "block";
+    } else {
+      dom.inspDetectedArtifactsBadge.style.display = "none";
+    }
+  }
+
+  function updateSelectionHighlightsInPlace(pageNum, wordIndex) {
+    const toggleContainerSelection = (container, selector) => {
+      if (!container || typeof container.querySelector !== "function") return;
+      const prev = container.querySelector(".selected");
+      if (prev) prev.classList.remove("selected");
+      const next = container.querySelector(selector);
+      if (next) next.classList.add("selected");
+    };
+    toggleContainerSelection(dom.overlayContainer, `.bbox-box[data-word-index="${wordIndex}"]`);
+    toggleContainerSelection(dom.tokenFlowContainer, `.token-word[data-word-index="${wordIndex}"]`);
+    toggleContainerSelection(
+      dom.auditListContainer,
+      `.audit-item-row[data-page="${pageNum}"][data-word-index="${wordIndex}"]`
+    );
+  }
+
+  function selectWord(pageNum, wordIndex, { skipRender = false } = {}) {
     state.selectedWordRef = { pageNum, wordIndex };
     const page = state.data.pages[pageNum - 1];
     if (!page || !page.words[wordIndex]) return;
 
     const item = page.words[wordIndex];
+    const status = getWordStatus(item);
 
     if (dom.inspectorEmpty) dom.inspectorEmpty.style.display = "none";
     if (dom.inspectorCard) dom.inspectorCard.style.display = "block";
@@ -2501,20 +2802,12 @@ body {
     const confScore = (item.confidence * 100).toFixed(1);
     if (dom.inspConfScore) {
       dom.inspConfScore.textContent = `${confScore}%`;
-      let badgeClass = "low";
-      if (item.human_corrected) badgeClass = "corrected";
-      else if (item.llm_corrected || item.llm_approved) badgeClass = "ai";
-      else if (item.confidence >= state.threshold) badgeClass = "high";
-      dom.inspConfScore.className = `kpi-badge ${badgeClass}`;
+      dom.inspConfScore.className = `kpi-badge ${status}`;
     }
 
     if (dom.inspMeterFill) {
       dom.inspMeterFill.style.width = `${Math.max(5, confScore)}%`;
-      let barColor = "var(--status-low-bar)";
-      if (item.human_corrected) barColor = "var(--status-corrected-bar)";
-      else if (item.llm_corrected || item.llm_approved) barColor = "var(--status-ai-bar)";
-      else if (item.confidence >= state.threshold) barColor = "var(--status-high-bar)";
-      dom.inspMeterFill.style.backgroundColor = barColor;
+      dom.inspMeterFill.style.backgroundColor = STATUS_BAR_COLORS[status];
     }
 
     if (dom.inspSource) {
@@ -2526,85 +2819,48 @@ body {
 
     if (dom.inspPage) dom.inspPage.textContent = `Page ${pageNum}`;
     if (dom.inspBbox) dom.inspBbox.textContent = `[${item.bbox.x0}, ${item.bbox.top}, ${item.bbox.x1}, ${item.bbox.bottom}]`;
-    if (dom.inspEditInput) {
-      dom.inspEditInput.value = item.word;
-    }
+    if (dom.inspEditInput) dom.inspEditInput.value = item.word;
 
-    // Render dual-view sub-image patch if page image exists
-    if (dom.inspPatchContainer && page.image_data && item.bbox) {
-      const rawCrop = cropWordImage(pageNum, item.bbox, 6);
-      if (rawCrop) {
-        dom.inspPatchContainer.style.display = "block";
-        dom.inspRawPatchImg.src = "data:image/jpeg;base64," + rawCrop;
-        dom.inspEnhancedPatchImg.src = "data:image/jpeg;base64," + rawCrop;
-        if (dom.inspDetectedArtifactsBadge) {
-          const sug = (state.aiSuggestions || []).find(s => s.page === pageNum && s.word_index === wordIndex);
-          if (sug && sug.form_artifacts_detected && sug.form_artifacts_detected.length) {
-            dom.inspDetectedArtifactsBadge.textContent = "Form Artifacts: " + sug.form_artifacts_detected.join(", ");
-            dom.inspDetectedArtifactsBadge.style.display = "block";
-          } else {
-            dom.inspDetectedArtifactsBadge.style.display = "none";
-          }
-        }
-      } else {
-        dom.inspPatchContainer.style.display = "none";
-      }
-    } else if (dom.inspPatchContainer) {
-      dom.inspPatchContainer.style.display = "none";
-    }
-
-    // Hide any previous inspector AI suggestion box
+    renderInspectorPatch(pageNum, wordIndex, page, item);
     if (dom.inspAiSuggestionBox) dom.inspAiSuggestionBox.style.display = "none";
 
-    renderVisualPage();
-    renderTextFlow();
-    renderAuditQueue();
+    if (skipRender) return;
+    if (renderedPageNum === pageNum) {
+      updateSelectionHighlightsInPlace(pageNum, wordIndex);
+    } else {
+      renderVisualPage();
+      renderTextFlow();
+      renderAuditQueue();
+    }
   }
 
-  // Apply HITL Manual Correction
   function applyCorrection() {
-    if (!state.selectedWordRef) return;
-    const { pageNum, wordIndex } = state.selectedWordRef;
-    const page = state.data.pages[pageNum - 1];
-    if (!page || !page.words[wordIndex]) return;
-
+    const sel = getSelectedWord();
+    if (!sel) return;
     const newText = dom.inspEditInput.value.trim();
     if (!newText) return;
 
-    pushHistorySnapshot();
-    const item = page.words[wordIndex];
-    item.word = newText;
-    item.confidence = 1.0;
-    item.human_corrected = true;
+    pushHistorySnapshot(sel.pageNum);
+    sel.word.word = newText;
+    sel.word.confidence = 1.0;
+    sel.word.human_corrected = true;
 
-    rebuildFullText();
-    recalculateMetrics();
-    renderVisualPage();
-    renderTextFlow();
-    renderAuditQueue();
-    selectWord(pageNum, wordIndex);
+    refreshWorkspace({ rebuildText: true, dirtyPageNum: sel.pageNum });
+    selectWord(sel.pageNum, sel.wordIndex, { skipRender: true });
   }
 
-  // Approve Word As-Is (Manual)
   function approveAsIs() {
-    if (!state.selectedWordRef) return;
-    const { pageNum, wordIndex } = state.selectedWordRef;
-    const page = state.data.pages[pageNum - 1];
-    if (!page || !page.words[wordIndex]) return;
+    const sel = getSelectedWord();
+    if (!sel) return;
 
-    pushHistorySnapshot();
-    const item = page.words[wordIndex];
-    item.confidence = 1.0;
-    item.human_corrected = true;
+    pushHistorySnapshot(sel.pageNum);
+    sel.word.confidence = 1.0;
+    sel.word.human_corrected = true;
 
-    recalculateMetrics();
-    renderVisualPage();
-    renderTextFlow();
-    renderAuditQueue();
-    selectWord(pageNum, wordIndex);
+    refreshWorkspace();
+    selectWord(sel.pageNum, sel.wordIndex, { skipRender: true });
   }
 
-  // Extract Surrounding Context Window
   function extractSurroundingContext(pageNum, wordIndex, windowSize = 6) {
     const page = state.data.pages[pageNum - 1];
     if (!page || !page.words) return "";
@@ -2613,46 +2869,130 @@ body {
     return page.words.slice(start, end).map(w => w.word).join(" ");
   }
 
-  // Push State to History Stack for 1-Click Undo
-  function pushHistorySnapshot() {
-    state.historyStack.push(JSON.parse(JSON.stringify(state.data)));
-    if (state.historyStack.length > 20) state.historyStack.shift();
+  // Clone mutable document fields while sharing immutable page.image_data, w.bbox, and untouched pages' words
+  function cloneExtractionStateForUndo(data, dirtyPageNum = null) {
+    const copy = {
+      metadata: Object.assign({}, data.metadata),
+      full_text: data.full_text,
+      pages: data.pages.map((p, idx) => {
+        const shouldCloneWords = dirtyPageNum === null || (idx + 1) === dirtyPageNum;
+        return Object.assign({}, p, {
+          words: shouldCloneWords ? p.words.map(w => Object.assign({}, w)) : p.words
+        });
+      }),
+      low_confidence_words: (data.low_confidence_words || []).map(item => Object.assign({}, item))
+    };
+    if (data.llm_suggestions) {
+      copy.llm_suggestions = data.llm_suggestions.map(s => Object.assign({}, s));
+    }
+    return copy;
+  }
+
+  function pushHistorySnapshot(dirtyPageNum = null) {
+    state.historyStack.push(cloneExtractionStateForUndo(state.data, dirtyPageNum));
+    if (state.historyStack.length > MAX_UNDO_HISTORY) state.historyStack.shift();
+    updateUndoButton();
+  }
+
+  function updateUndoButton() {
+    if (dom.undoBtn) {
+      dom.undoBtn.disabled = state.historyStack.length === 0;
+    }
+  }
+
+  function undoLastAction() {
+    if (state.historyStack.length === 0) return;
+    state.data = state.historyStack.pop();
+    refreshWorkspace();
+    updateUndoButton();
+    if (state.selectedWordRef) {
+      selectWord(state.selectedWordRef.pageNum, state.selectedWordRef.wordIndex, { skipRender: true });
+    }
+    showToast("Undid last change", "info");
+  }
+
+  function findMatchingBracketEnd(text, startIndex) {
+    const openCh = text[startIndex];
+    const closeCh = openCh === "[" ? "]" : "}";
+    let depth = 0;
+    let inStr = false;
+    let escaped = false;
+
+    for (let j = startIndex; j < text.length; j++) {
+      const c = text[j];
+      if (inStr) {
+        if (escaped) escaped = false;
+        else if (c === "\\") escaped = true;
+        else if (c === '"') inStr = false;
+        continue;
+      }
+      if (c === '"') {
+        inStr = true;
+      } else if (c === openCh) {
+        depth++;
+      } else if (c === closeCh) {
+        depth--;
+        if (depth === 0) return j;
+      }
+    }
+    return -1;
+  }
+
+  // Extract balanced JSON array or object from model text without greedy regex breakage
+  function extractJsonFromModelText(rawText) {
+    let cleanText = String(rawText || "").trim();
+    if (cleanText.startsWith("```")) {
+      cleanText = cleanText.replace(/^```(?:json)?\s*/, "").replace(/\s*```$/, "").trim();
+    }
+    try {
+      return JSON.parse(cleanText);
+    } catch (e) {}
+
+    // Scan from the last opening '[' or '{' backward to find valid trailing JSON payload
+    for (let i = cleanText.length - 1; i >= 0; i--) {
+      const ch = cleanText[i];
+      if (ch !== "[" && ch !== "{") continue;
+      const endIdx = findMatchingBracketEnd(cleanText, i);
+      if (endIdx === -1) continue;
+      try {
+        return JSON.parse(cleanText.slice(i, endIdx + 1));
+      } catch (err) {}
+    }
+    throw new Error("Gemini response did not contain valid JSON");
   }
 
   // Gemini Multimodal REST API Caller
-  async function callGeminiApi(promptOrParts) {
-    if (!state.geminiApiKey) {
-      // Mock / Offline Heuristic Mode
-      return generateMockAiResponses(typeof promptOrParts === "string" ? promptOrParts : (promptOrParts[0]?.text || ""));
-    }
-
-    let parts = [];
-    if (typeof promptOrParts === "string") {
-      parts = [{ text: promptOrParts }];
-    } else if (Array.isArray(promptOrParts)) {
-      parts = promptOrParts;
-    } else {
-      parts = [promptOrParts];
-    }
-
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${state.geminiModel}:generateContent?key=${state.geminiApiKey}`;
+  async function callGeminiApi(parts) {
+    const encodedModel = encodeURIComponent(state.geminiModel);
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodedModel}:generateContent`;
     const payload = {
       contents: [{ parts }],
       generationConfig: {
         temperature: 0.1
       }
     };
-    if (state.geminiThinkingBudget && state.geminiThinkingBudget > 0) {
+    if (state.geminiThinkingBudget > 0) {
       payload.generationConfig.thinkingConfig = {
         thinkingBudget: state.geminiThinkingBudget
       };
     }
 
-    const resp = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload)
-    });
+    const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timeoutId = controller ? setTimeout(() => controller.abort(), API_TIMEOUT_MS) : null;
+    let resp;
+    try {
+      resp = await fetch(url, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": state.geminiApiKey
+        },
+        body: JSON.stringify(payload),
+        signal: controller ? controller.signal : undefined
+      });
+    } finally {
+      if (timeoutId) clearTimeout(timeoutId);
+    }
 
     if (!resp.ok) {
       const errText = await resp.text();
@@ -2666,16 +3006,10 @@ body {
       ? nonThoughtParts[nonThoughtParts.length - 1].text
       : (contentParts[contentParts.length - 1]?.text || "[]");
 
-    let cleanText = rawText.trim();
-    if (cleanText.startsWith("```")) {
-      cleanText = cleanText.replace(/^```(?:json)?\s*/, "").replace(/\s*```$/, "");
-    }
-    const jsonMatch = cleanText.match(/\[\s*\{.*\}\s*\]/s);
-    if (jsonMatch) {
-      cleanText = jsonMatch[0];
-    }
-    return JSON.parse(cleanText);
+    return extractJsonFromModelText(rawText);
   }
+
+  let scratchCropCanvas = null;
 
   // Crop high-resolution image snippet of a specific word token from page image
   function cropWordImage(pageNum, bbox, padding = 4) {
@@ -2683,15 +3017,17 @@ body {
     const page = state.data.pages[pageNum - 1];
     if (!page || !page.image_data) return null;
 
-    let cachedImg = pageImageCache.get(page.image_data);
+    const cachedImg = pageImageCache.get(page.page_number);
     if (!cachedImg || !cachedImg.complete || !cachedImg.naturalWidth) {
       return null;
     }
 
     try {
-      const canvas = document.createElement("canvas");
-      const scaleX = cachedImg.naturalWidth / (page.width || 612);
-      const scaleY = cachedImg.naturalHeight / (page.height || 792);
+      if (!scratchCropCanvas) {
+        scratchCropCanvas = document.createElement("canvas");
+      }
+      const scaleX = cachedImg.naturalWidth / (page.width || DEFAULT_PAGE_WIDTH);
+      const scaleY = cachedImg.naturalHeight / (page.height || DEFAULT_PAGE_HEIGHT);
 
       const x0 = Math.max(0, (bbox.x0 - padding) * scaleX);
       const top = Math.max(0, (bbox.top - padding) * scaleY);
@@ -2701,12 +3037,12 @@ body {
       const cropW = Math.max(1, x1 - x0);
       const cropH = Math.max(1, bottom - top);
 
-      canvas.width = cropW;
-      canvas.height = cropH;
-      const ctx = canvas.getContext("2d");
+      scratchCropCanvas.width = cropW;
+      scratchCropCanvas.height = cropH;
+      const ctx = scratchCropCanvas.getContext("2d");
       ctx.drawImage(cachedImg, x0, top, cropW, cropH, 0, 0, cropW, cropH);
 
-      const dataUrl = canvas.toDataURL("image/jpeg", 0.85);
+      const dataUrl = scratchCropCanvas.toDataURL("image/jpeg", 0.85);
       return dataUrl.replace(/^data:image\/jpeg;base64,/, "");
     } catch (e) {
       console.warn("Failed to crop word image:", e);
@@ -2714,13 +3050,49 @@ body {
     }
   }
 
+  const PURE_NOISE_TOKENS = new Set([
+    ";", ",", ".", ":", "|", "©", "°", "__", "oo", "ae", "ee", "Oe",
+    "~-", "-", "]", "[", "•", "—", "_", "~~~"
+  ]);
+  const EXACT_OCR_CORRECTIONS = {
+    "CATECOAY:": { suggested: "CATEGORY", reason: "OCR letter 'C' and 'A' corrected to 'G' and 'R'; trailing colon stripped." },
+    "CATECOAY": { suggested: "CATEGORY", reason: "OCR letter 'C' and 'A' corrected to 'G' and 'R' in header label." },
+    "iOTICE": { suggested: "NOTICE", reason: "OCR lowercase 'i' corrected to uppercase 'N' in title." },
+    "1OTICE": { suggested: "NOTICE", reason: "OCR digit '1' corrected to uppercase 'N' in title." },
+    "iOTICE:": { suggested: "NOTICE", reason: "OCR lowercase 'i' corrected to uppercase 'N'; trailing colon stripped." },
+    "1OTICE:": { suggested: "NOTICE", reason: "OCR digit '1' corrected to uppercase 'N'; trailing colon stripped." },
+    "T0tal": { suggested: "Total", reason: "OCR digit '0' corrected to letter 'o' in table label." },
+    "T0TAL": { suggested: "TOTAL", reason: "OCR digit '0' corrected to letter 'O' in table label." },
+    "SUBT0TAL": { suggested: "SUBTOTAL", reason: "OCR digit '0' corrected to letter 'O' in table label." },
+    "RECE1PT": { suggested: "RECEIPT", reason: "OCR digit '1' corrected to letter 'I' in header." },
+    "BouIevard": { suggested: "Boulevard", reason: "OCR uppercase 'I' corrected to lowercase 'l' in address." },
+    "BouIevard,": { suggested: "Boulevard", reason: "OCR uppercase 'I' corrected to lowercase 'l'; trailing comma stripped." },
+    "SECRFT": { suggested: "SECRET", reason: "OCR letter 'F' corrected to 'E' in classification banner." },
+    "DOClJMENT": { suggested: "DOCUMENT", reason: "OCR broken glyph 'lJ' corrected to 'U'." },
+    "DEPARTMEIIT": { suggested: "DEPARTMENT", reason: "OCR broken glyph 'II' corrected to 'N'." },
+    "1-I1G": { suggested: "1-IG", reason: "OCR digit 1 corrected to letter I in distribution code." },
+    "1-0oS": { suggested: "1-OS", reason: "OCR digit 0 corrected to letter O in distribution code." },
+    "-~DDCI": { suggested: "1-DDCI", reason: "OCR dash-tilde corrected to digit 1 in distribution code." }
+  };
+  const RE_COMB_EDGE = /^[\|\!]+|[\|\!]+$/g;
+  const RE_UNDERSCORE_EDGE = /^_+|_+$/g;
+  const RE_LEADING_QUOTE = /^[‘\'\"\`]+/;
+  const RE_TRAILING_QUOTE = /[’\'\"\`]+$/;
+  const RE_LEADING_ARTIFACT = /^[-.~^•][a-zA-Z0-9]/;
+  const RE_LEADING_ARTIFACT_STRIP = /^[-.~^•]+/;
+  const RE_NEGATIVE_NUM = /^-\d/;
+  const RE_MERGED_PERIOD = /[a-z]\.[a-z]/;
+  const RE_URL_PREFIX = /^(?:https?:\/\/|www\.)/i;
+  const RE_UNMATCHED_BRACKET = /[\)\]\}]+([,\.;:!\?]?)$/;
+  const RE_NUMERIC_COMMA = /^\d+,\d+$/;
+
   // Rule-based OCR correction heuristic for offline mode or fallback
   function applyHeuristicOcrFix(word, context) {
     const ctx = context || "";
 
     // Comb box vertical divider ticks (e.g. '|Smith|', '|Smith', 'Smith|', '|1042')
-    const combStripped = word.replace(/^[\|\!]+/, "").replace(/[\|\!]+$/, "");
-    if ((word.startsWith("|") || word.endsWith("|") || word.startsWith("!") || word.endsWith("!")) && combStripped.length > 0) {
+    const combStripped = word.replace(RE_COMB_EDGE, "");
+    if (combStripped !== word && combStripped.length > 0) {
       return {
         action: "correct",
         suggested_word: combStripped,
@@ -2742,12 +3114,12 @@ body {
       };
     }
 
-    // Horizontal baseline rules attached as leading/trailing underscores (e.g. 'Name_', '_Total')
-    if ((word.startsWith("_") || word.endsWith("_")) && word.replace(/^_+|_+$/g, "").length > 0) {
-      const cleanWord = word.replace(/^_+|_+$/g, "");
+    // Horizontal baseline rules attached as leading/trailing underscores
+    const underscoreStripped = word.replace(RE_UNDERSCORE_EDGE, "");
+    if (underscoreStripped !== word && underscoreStripped.length > 0) {
       return {
         action: "correct",
-        suggested_word: cleanWord,
+        suggested_word: underscoreStripped,
         verdict: "correct_form_artifact",
         form_artifacts_detected: ["baseline_rule"],
         reason: `Adversarial Judge: Underline form baseline rule stripped from '${word}'.`
@@ -2755,7 +3127,7 @@ body {
     }
 
     // Pure noise and isolated comb ticks or border fragments
-    if ([";", ",", ".", ":", "|", "©", "°", "__", "oo", "ae", "ee", "Oe", "~-", "-", "]", "[", "•", "—", "_", "~~~"].includes(word)) {
+    if (PURE_NOISE_TOKENS.has(word)) {
       return {
         action: "correct",
         suggested_word: "",
@@ -2765,263 +3137,78 @@ body {
       };
     }
 
-    // 1. Exact/Substring dictionary rules for common OCR misrecognitions
-    const exactCorrections = {
-      "CATECOAY:": { suggested: "CATEGORY", reason: "OCR letter 'C' and 'A' corrected to 'G' and 'R'; trailing colon stripped." },
-      "CATECOAY": { suggested: "CATEGORY", reason: "OCR letter 'C' and 'A' corrected to 'G' and 'R' in header label." },
-      "iOTICE": { suggested: "NOTICE", reason: "OCR lowercase 'i' corrected to uppercase 'N' in title." },
-      "1OTICE": { suggested: "NOTICE", reason: "OCR digit '1' corrected to uppercase 'N' in title." },
-      "iOTICE:": { suggested: "NOTICE", reason: "OCR lowercase 'i' corrected to uppercase 'N'; trailing colon stripped." },
-      "1OTICE:": { suggested: "NOTICE", reason: "OCR digit '1' corrected to uppercase 'N'; trailing colon stripped." },
-      "T0tal": { suggested: "Total", reason: "OCR digit '0' corrected to letter 'o' in table label." },
-      "T0TAL": { suggested: "TOTAL", reason: "OCR digit '0' corrected to letter 'O' in table label." },
-      "SUBT0TAL": { suggested: "SUBTOTAL", reason: "OCR digit '0' corrected to letter 'O' in table label." },
-      "RECE1PT": { suggested: "RECEIPT", reason: "OCR digit '1' corrected to letter 'I' in header." },
-      "BouIevard": { suggested: "Boulevard", reason: "OCR uppercase 'I' corrected to lowercase 'l' in address." },
-      "BouIevard,": { suggested: "Boulevard", reason: "OCR uppercase 'I' corrected to lowercase 'l'; trailing comma stripped." },
-      "Boulevard,": { suggested: "Boulevard", reason: "Trailing punctuation comma stripped from word token." },
-      "Larry:": { suggested: "Larry", reason: "OCR trailing colon artifact ':' removed from name." },
-      "SECRFT": { suggested: "SECRET", reason: "OCR letter 'F' corrected to 'E' in classification banner." },
-      "DOClJMENT": { suggested: "DOCUMENT", reason: "OCR broken glyph 'lJ' corrected to 'U'." },
-      "DEPARTMEIIT": { suggested: "DEPARTMENT", reason: "OCR broken glyph 'II' corrected to 'N'." },
-      "1-I1G": { suggested: "1-IG", reason: "OCR digit 1 corrected to letter I in distribution code." },
-      "1-0oS": { suggested: "1-OS", reason: "OCR digit 0 corrected to letter O in distribution code." },
-      "-~DDCI": { suggested: "1-DDCI", reason: "OCR dash-tilde corrected to digit 1 in distribution code." }
-    };
-
-    if (exactCorrections[word]) {
-      return {
-        action: "correct",
-        suggested_word: exactCorrections[word].suggested,
-        reason: exactCorrections[word].reason
-      };
+    // Exact dictionary rules for common OCR misrecognitions
+    if (Object.prototype.hasOwnProperty.call(EXACT_OCR_CORRECTIONS, word)) {
+      const exact = EXACT_OCR_CORRECTIONS[word];
+      return { action: "correct", suggested_word: exact.suggested, reason: exact.reason };
     }
 
-    // 2. Pure noise and margin speck artifacts
-    if ([";", ",", ".", ":", "|", "©", "°", "__", "oo", "ae", "ee", "Oe", "~-", "-"].includes(word)) {
-      return {
-        action: "correct",
-        suggested_word: "",
-        reason: `Isolated OCR scan speck artifact '${word}' removed.`
-      };
-    }
-
-    // 3. Document ID header corruption
+    // Document ID header corruption
     if (word.includes("0062-10073")) {
-      return {
-        action: "correct",
-        suggested_word: "104-10062-10073",
-        reason: "OCR document ID header normalized to 104-10062-10073."
-      };
+      return { action: "correct", suggested_word: "104-10062-10073", reason: "OCR document ID header normalized to 104-10062-10073." };
     }
 
-    // 4. Merged words in common phrasing
+    // Merged words and contextual single-character confusions
     if (word === "Asa" && ctx.includes("result")) {
-      return {
-        action: "correct",
-        suggested_word: "As a",
-        reason: "Merged OCR token 'Asa' split to 'As a'."
-      };
+      return { action: "correct", suggested_word: "As a", reason: "Merged OCR token 'Asa' split to 'As a'." };
     }
-
-    // 5. Single-character OCR word confusions
     if (word === "ot" && (ctx.includes("Agency") || ctx.includes("out") || ctx.includes("part"))) {
-      return {
-        action: "correct",
-        suggested_word: "of",
-        reason: "OCR letter 't' corrected to 'f'."
-      };
+      return { action: "correct", suggested_word: "of", reason: "OCR letter 't' corrected to 'f'." };
     }
-
-    // 6. Year / alphanumeric code OCR digit/letter substitution
     if (word.includes("2O26")) {
-      return {
-        action: "correct",
-        suggested_word: word.replace("2O26", "2026"),
-        reason: "OCR letter 'O' replaced with digit '0' in year code."
-      };
-    }
-    if (word.includes("INV-2O26")) {
-      return {
-        action: "correct",
-        suggested_word: word.replace("2O26", "2026"),
-        reason: "OCR letter 'O' replaced with digit '0' in invoice code."
-      };
+      return { action: "correct", suggested_word: word.replace("2O26", "2026"), reason: "OCR letter 'O' replaced with digit '0' in year code." };
     }
 
-    // 7. Trailing colon on word (e.g. 'Larry:' -> 'Larry', 'Name:' -> 'Name')
-    if (word.endsWith(":") && word.length > 1 && !["http:", "https:"].includes(word)) {
-      return {
-        action: "correct",
-        suggested_word: word.slice(0, -1),
-        reason: `OCR trailing colon artifact ':' removed from '${word}'.`
-      };
+    // Trailing colon on word (preserve URL schemes)
+    if (word.endsWith(":") && word.length > 1 && word !== "http:" && word !== "https:") {
+      return { action: "correct", suggested_word: word.slice(0, -1), reason: `OCR trailing colon artifact ':' removed from '${word}'.` };
     }
 
-    // 8. Stray quotes, backticks, or curly ticks on token edges
-    const cleanedTicks = word.replace(/^[‘\'\"\`]+/, "").replace(/[’\'\"\`]+$/, "");
+    // Stray quotes, backticks, or curly ticks on token edges
+    const cleanedTicks = word.replace(RE_LEADING_QUOTE, "").replace(RE_TRAILING_QUOTE, "");
     if (cleanedTicks !== word && cleanedTicks.length > 0 && !(word.startsWith("(") && word.endsWith(")"))) {
-      return {
-        action: "correct",
-        suggested_word: cleanedTicks,
-        reason: `Stray quote/tick artifact removed from '${word}'.`
-      };
+      return { action: "correct", suggested_word: cleanedTicks, reason: `Stray quote/tick artifact removed from '${word}'.` };
     }
 
-    // 9. Leading stray dashes, dots, tildes, pipes
-    if (/^[-.~^|•][a-zA-Z0-9]/.test(word)) {
-      return {
-        action: "correct",
-        suggested_word: word.replace(/^[-.~^|•]+/, ""),
-        reason: `Leading scan artifact removed from '${word}'.`
-      };
+    // Leading stray dashes, dots, or tildes (preserve negative numbers like '-50')
+    if (RE_LEADING_ARTIFACT.test(word) && !RE_NEGATIVE_NUM.test(word)) {
+      return { action: "correct", suggested_word: word.replace(RE_LEADING_ARTIFACT_STRIP, ""), reason: `Leading scan artifact removed from '${word}'.` };
     }
 
-    // 10. Merged periods inside lowercase words
-    if (/[a-z]\.[a-z]/.test(word)) {
-      return {
-        action: "correct",
-        suggested_word: word.replace(".", " "),
-        reason: `Merged period in '${word}' separated into distinct words.`
-      };
+    // Merged periods inside lowercase words (preserve emails and URLs)
+    if (RE_MERGED_PERIOD.test(word) && !word.includes("@") && !RE_URL_PREFIX.test(word)) {
+      return { action: "correct", suggested_word: word.replace(/\./g, " "), reason: `Merged period in '${word}' separated into distinct words.` };
     }
 
-    // 11. Trailing exclamation on numeric years
-    if (/^\d{4}!$/.test(word)) {
-      return {
-        action: "correct",
-        suggested_word: word.slice(0, -1),
-        reason: `Stray exclamation mark on year trimmed from '${word}'.`
-      };
-    }
-
-    // 12. Unmatched stray closing parentheses or brackets (e.g. '12345)', 'ER),', 'church.)', 'from]')
-    if (!(word.startsWith("(") && word.endsWith(")")) && !(word.startsWith("[") && word.endsWith("]"))) {
-      if ((word.endsWith(")") || word.endsWith("),") || word.endsWith(").") || word.endsWith("]") || word.endsWith("]!")) && !ctx.includes("(") && !ctx.includes("[")) {
-        const cleanedPunct = word.replace(/[\)\]\}]+([,\.;:!\?]?)$/, "");
-        if (cleanedPunct !== word && cleanedPunct.length > 0) {
-          return {
-            action: "correct",
-            suggested_word: cleanedPunct,
-            reason: `Unmatched closing bracket artifact removed from '${word}'.`
-          };
-        }
+    // Unmatched stray closing parentheses or brackets
+    const isBalanced = (word.startsWith("(") && word.endsWith(")")) || (word.startsWith("[") && word.endsWith("]"));
+    if (!isBalanced && (word.endsWith(")") || word.endsWith("),") || word.endsWith(").") || word.endsWith("]")) && !ctx.includes("(") && !ctx.includes("[")) {
+      const cleanedPunct = word.replace(RE_UNMATCHED_BRACKET, "");
+      if (cleanedPunct !== word && cleanedPunct.length > 0) {
+        return { action: "correct", suggested_word: cleanedPunct, reason: `Unmatched closing bracket artifact removed from '${word}'.` };
       }
     }
 
-    // 13. Trailing comma on standalone words (e.g. 'Boulevard,' -> 'Boulevard')
-    if (word.endsWith(",") && word.length > 1 && !/^\d+,\d+$/.test(word)) {
-      return {
-        action: "correct",
-        suggested_word: word.slice(0, -1),
-        reason: `Trailing punctuation comma stripped from '${word}'.`
-      };
+    // Trailing comma on standalone words
+    if (word.endsWith(",") && word.length > 1 && !RE_NUMERIC_COMMA.test(word)) {
+      return { action: "correct", suggested_word: word.slice(0, -1), reason: `Trailing punctuation comma stripped from '${word}'.` };
     }
 
-    // 14. Check legitimate domain words and formatting
+    // Legitimate domain words and formatting
     if (word.startsWith("***") || word.startsWith("---") || word.startsWith("===")) {
-      return {
-        action: "approve",
-        suggested_word: word,
-        reason: "Valid decorative receipt boundary delimiter line."
-      };
+      return { action: "approve", suggested_word: word, reason: "Valid decorative receipt boundary delimiter line." };
     }
-
     if (word === "APPROVED" || word === "Suite" || word.startsWith("TXN-")) {
-      return {
-        action: "approve",
-        suggested_word: word,
-        reason: "Legitimate status or address token verified within context."
-      };
+      return { action: "approve", suggested_word: word, reason: "Legitimate status or address token verified within context." };
+    }
+    if (isBalanced) {
+      return { action: "approve", suggested_word: word, reason: "Balanced parenthetical specification approved as-is." };
     }
 
-    if ((word.startsWith("(") && word.endsWith(")")) || (word.startsWith("[") && word.endsWith("]"))) {
-      return {
-        action: "approve",
-        suggested_word: word,
-        reason: "Balanced parenthetical specification approved as-is."
-      };
-    }
-
-    return {
-      action: "approve",
-      suggested_word: word,
-      reason: "Confirmed valid token spelling within line sentence context."
-    };
+    return { action: "approve", suggested_word: word, reason: "Confirmed valid token spelling within line sentence context." };
   }
 
-  // Fallback / Mock Engine for Offline Testing
-  function generateMockAiResponses(prompt) {
-    try {
-      const match = prompt.match(/Tokens to review:\s*(\[[\s\S]*?\])/);
-      if (!match) {
-        // Check if single word prompt
-        const singleMatch = prompt.match(/OCR candidate extracted by engine:\s*"([^"]+)"/);
-        if (singleMatch) {
-          const w = singleMatch[1];
-          const fix = applyHeuristicOcrFix(w, "");
-          return [{ action: fix.action, suggested_word: fix.suggested_word, reason: fix.reason }];
-        }
-        return [];
-      }
-      const items = JSON.parse(match[1]);
-      return items.map(item => {
-        const word = item.original_word;
-        const ctx = item.surrounding_context || "";
-        const fix = applyHeuristicOcrFix(word, ctx);
-        return {
-          index: item.index,
-          original_word: word,
-          action: fix.action,
-          suggested_word: fix.suggested_word,
-          reason: fix.reason
-        };
-      });
-    } catch (e) {
-      return [];
-    }
-  }
-
-  // Run Batch Agentic LLM Auto-Review
-  async function runBatchAiReview() {
-    const list = [];
-    const mapping = [];
-
-    state.data.pages.forEach((page, pIdx) => {
-      page.words.forEach((w, wIdx) => {
-        if (w.confidence < state.threshold && !w.human_corrected && !w.llm_corrected) {
-          const ctx = extractSurroundingContext(pIdx + 1, wIdx);
-          const cropImg = cropWordImage(pIdx + 1, w.bbox);
-          list.push({
-            index: list.length,
-            original_word: w.word,
-            confidence: w.confidence,
-            source: w.source,
-            page: page.page_number,
-            surrounding_context: ctx,
-            crop_image: cropImg
-          });
-          mapping.push({ pageNum: pIdx + 1, wordIndex: wIdx, context: ctx });
-        }
-      });
-    });
-
-    if (list.length === 0) {
-      showToast("No low-confidence tokens need review.", "info");
-      return;
-    }
-
-    const btn = dom.btnAutoCorrectGemini || dom.btnRunAuditAi;
-    const origText = btn ? btn.innerHTML : "";
-    if (btn) btn.innerHTML = "<span>Analyzing with Gemini...</span>";
-
-    try {
-      const promptText = `You are an expert visual document quality auditor and OCR text post-correction engine.
-Analyze the following low-confidence words detected in a PDF extraction.
-For each item, inspect the attached cropped image of the word and determine whether the OCR engine made a misrecognition or added stray punctuation noise that should be stripped.
-
-CRITICAL INSTRUCTIONS:
-1. Punctuation & Noise Artifacts (action: "correct"):
+  const OCR_CORRECTION_RULES = `1. Punctuation & Noise Artifacts (action: "correct"):
    - If the OCR engine added a trailing colon ':', parenthesis ')', bracket ']', or comma ',' that is NOT part of the printed word or was scanned from noise/specks (e.g. image shows "Larry" but OCR read "Larry:", image shows "12345" but OCR read "12345)", image shows "Boulevard" but OCR read "Boulevard,", image shows "ER" but OCR read "ER),"):
      -> Set action="correct" and output the clean word in "suggested_word" (e.g. "Larry", "12345", "Boulevard", "ER").
 2. OCR Character Confusions (action: "correct"):
@@ -3030,7 +3217,24 @@ CRITICAL INSTRUCTIONS:
    - Letter 'O' misread as digit '0' or vice-versa (e.g., "INV-2O26" -> "INV-2026", "T0tal" -> "Total")
    - Letter 'l' misread as 'I' or '1' (e.g., "BouIevard" -> "Boulevard", "RECE1PT" -> "RECEIPT")
 3. Legitimate Domain Terms (action: "approve"):
-   - Balanced parentheticals (e.g. "(3ct)") or verified terms with intentional punctuation.
+   - Balanced parentheticals (e.g. "(3ct)") or verified terms with intentional punctuation.`;
+
+  function normalizeAiResult(raw, fallbackWord, defaultReason) {
+    const safe = raw && typeof raw === "object" ? raw : {};
+    return {
+      action: VALID_LLM_ACTIONS.has(safe.action) ? safe.action : "approve",
+      suggested_word: typeof safe.suggested_word === "string" ? safe.suggested_word : fallbackWord,
+      reason: typeof safe.reason === "string" && safe.reason ? safe.reason : defaultReason
+    };
+  }
+
+  function buildBatchCorrectionParts(list) {
+    const promptText = `You are an expert visual document quality auditor and OCR text post-correction engine.
+Analyze the following low-confidence words detected in a PDF extraction.
+For each item, inspect the attached cropped image of the word and determine whether the OCR engine made a misrecognition or added stray punctuation noise that should be stripped.
+
+CRITICAL INSTRUCTIONS:
+${OCR_CORRECTION_RULES}
 
 Tokens to review:
 ${JSON.stringify(list.map(item => ({
@@ -3053,97 +3257,24 @@ Return a JSON array containing an evaluation object for each item:
   }
 ]`;
 
-      const multimodalParts = [{ text: promptText }];
-      list.forEach(item => {
-        if (item.crop_image) {
-          multimodalParts.push({ text: `[Item ${item.index} Cropped Image for "${item.original_word}"]:` });
-          multimodalParts.push({
-            inline_data: {
-              mime_type: "image/jpeg",
-              data: item.crop_image
-            }
-          });
-        }
-      });
-
-      const rawResults = await callGeminiApi(multimodalParts);
-      const resultMap = {};
-      rawResults.forEach(r => { if (typeof r.index === "number") resultMap[r.index] = r; });
-
-      const suggestions = list.map((item, i) => {
-        const res = resultMap[i] || { action: "approve", suggested_word: item.original_word, reason: "Verified within sentence." };
-        return {
-          page: mapping[i].pageNum,
-          wordIndex: mapping[i].wordIndex,
-          original_word: item.original_word,
-          suggested_word: res.suggested_word || item.original_word,
-          action: res.action || "approve",
-          reason: res.reason || "Audited by Gemini visual agent.",
-          confidence: item.confidence,
-          context: mapping[i].context
-        };
-      });
-
-      state.aiSuggestions = suggestions;
-
-      if (state.aiWorkflowMode === "direct") {
-        // Option B: Direct Auto-Apply
-        applyAllAiSuggestions(false);
-      } else {
-        // Option A (Default): Populate Staged Review Table
-        dom.tabItems.forEach(t => {
-          const isAudit = t.getAttribute("data-tab") === "tabAuditQueue";
-          t.classList.toggle("active", isAudit);
-        });
-        dom.tabPanes.forEach(p => {
-          p.classList.toggle("active", p.id === "tabAuditQueue");
-        });
-        renderAuditQueue();
-        const modeNote = state.geminiApiKey ? `Gemini (${state.geminiModel}) Visual Review` : "Local OCR Heuristic Engine";
-        showToast(`${modeNote} generated ${suggestions.length} suggestions. Click "Apply All" or inspect table.`);
+    const parts = [{ text: promptText }];
+    list.forEach(item => {
+      if (item.crop_image) {
+        parts.push({ text: `[Item ${item.index} Cropped Image for "${item.original_word}"]:` });
+        parts.push({ inline_data: { mime_type: "image/jpeg", data: item.crop_image } });
       }
-    } catch (err) {
-      console.error(err);
-      if (!state.geminiApiKey) {
-        openGeminiSettingsModal();
-        showToast("Enter your Gemini API key in settings to enable live LLM correction.", "info");
-      } else {
-        showToast("Gemini analysis error: " + err.message, "error");
-      }
-    } finally {
-      if (btn) btn.innerHTML = origText;
-    }
+    });
+    return parts;
   }
 
-  // Single-Word Inspector AI Suggestion with Multimodal Visual Crop
-  async function runSingleWordAiSuggest() {
-    if (!state.selectedWordRef) return;
-    const { pageNum, wordIndex } = state.selectedWordRef;
-    const page = state.data.pages[pageNum - 1];
-    if (!page || !page.words[wordIndex]) return;
-
-    const w = page.words[wordIndex];
-    const ctx = extractSurroundingContext(pageNum, wordIndex);
-    const cropImg = cropWordImage(pageNum, w.bbox);
-
-    if (dom.btnAiSuggest) dom.btnAiSuggest.textContent = "Checking...";
-
-    try {
-      const promptText = `You are an expert visual document auditor and OCR post-correction engine.
+  function buildSingleWordCorrectionParts(w, pageNum, ctx) {
+    const promptText = `You are an expert visual document auditor and OCR post-correction engine.
 Attached is a high-resolution cropped image of the document token from the original page.
 OCR candidate extracted by engine: "${w.word}" (Confidence: ${(w.confidence * 100).toFixed(1)}%, Source: ${w.source})
 Surrounding line context: "${ctx}"
 
 Instructions:
-1. Visually examine the attached cropped image of the word token.
-2. If the OCR engine added stray punctuation artifacts that are NOT part of the printed word in the image (such as trailing colon ':', closing bracket/parenthesis ')', comma ',', quote, or speck noise):
-   - If image shows "Larry" but OCR extracted "Larry:", output "Larry".
-   - If image shows "12345" but OCR extracted "12345)", output "12345".
-   - If image shows "Boulevard" but OCR extracted "Boulevard,", output "Boulevard".
-   - If image shows "ER" but OCR extracted "ER),", output "ER".
-   - Set action="correct" and suggested_word="<clean word>".
-3. If the OCR engine misread characters (e.g. '0' vs 'O', '1' vs 'I'/'l', 'CATECOAY' vs 'CATEGORY', 'iOTICE' vs 'NOTICE', 'INV-2O26' vs 'INV-2026'), correct to the genuine printed word from the image.
-4. If the token in text is 100% accurate to the image, set action="approve".
+${OCR_CORRECTION_RULES}
 
 Return a single JSON object:
 {
@@ -3151,123 +3282,193 @@ Return a single JSON object:
   "suggested_word": "<string>",
   "reason": "<1-sentence visual observation from image>"
 }`;
+    const parts = [{ text: promptText }];
+    const cropImg = cropWordImage(pageNum, w.bbox);
+    if (cropImg) {
+      parts.push({ inline_data: { mime_type: "image/jpeg", data: cropImg } });
+    }
+    return parts;
+  }
 
-      let result;
-      if (!state.geminiApiKey) {
-        const fix = applyHeuristicOcrFix(w.word, ctx);
-        result = {
-          action: fix.action,
-          suggested_word: fix.suggested_word,
-          reason: fix.reason
-        };
+  function collectLowConfidenceReviewItems(useLiveApi) {
+    const list = [];
+    const mapping = [];
+    state.data.pages.forEach((page, pIdx) => {
+      page.words.forEach((w, wIdx) => {
+        if (w.confidence >= state.threshold || w.human_corrected || w.llm_corrected) return;
+        const ctx = extractSurroundingContext(pIdx + 1, wIdx);
+        list.push({
+          index: list.length,
+          original_word: w.word,
+          confidence: w.confidence,
+          source: w.source,
+          page: page.page_number,
+          surrounding_context: ctx,
+          crop_image: useLiveApi ? cropWordImage(pIdx + 1, w.bbox) : null
+        });
+        mapping.push({ pageNum: pIdx + 1, wordIndex: wIdx, context: ctx });
+      });
+    });
+    return { list, mapping };
+  }
+
+  function normalizeBatchSuggestions(list, mapping, rawResults) {
+    const resultMap = {};
+    if (Array.isArray(rawResults)) {
+      rawResults.forEach(r => {
+        if (r && typeof r === "object" && typeof r.index === "number") resultMap[r.index] = r;
+      });
+    }
+    return list.map((item, i) => {
+      const normalized = normalizeAiResult(
+        resultMap[i] || { action: "approve", suggested_word: item.original_word, reason: "Verified within sentence." },
+        item.original_word,
+        "Audited by Gemini visual agent."
+      );
+      return Object.assign(
+        {
+          page: mapping[i].pageNum,
+          word_index: mapping[i].wordIndex,
+          original_word: item.original_word,
+          confidence: item.confidence,
+          context: mapping[i].context
+        },
+        normalized
+      );
+    });
+  }
+
+  async function runBatchAiReview() {
+    if (state.isBatchAiRunning) return;
+    const useLiveApi = Boolean(state.geminiApiKey);
+    const { list, mapping } = collectLowConfidenceReviewItems(useLiveApi);
+
+    if (list.length === 0) {
+      showToast("No low-confidence tokens need review.", "info");
+      return;
+    }
+
+    state.isBatchAiRunning = true;
+    const runDocId = state.docLoadId;
+    const btn = dom.btnAutoCorrectGemini;
+    const origText = btn ? btn.innerHTML : "";
+    if (btn) {
+      btn.disabled = true;
+      btn.innerHTML = "<span>Analyzing with Gemini...</span>";
+    }
+
+    try {
+      const rawResults = useLiveApi
+        ? await callGeminiApi(buildBatchCorrectionParts(list))
+        : list.map(item => Object.assign({ index: item.index, original_word: item.original_word }, applyHeuristicOcrFix(item.original_word, item.surrounding_context)));
+
+      if (state.docLoadId !== runDocId) return;
+      const suggestions = normalizeBatchSuggestions(list, mapping, rawResults);
+      state.aiSuggestions = suggestions;
+
+      if (state.aiWorkflowMode === "direct") {
+        applyAllAiSuggestions();
       } else {
-        const parts = [{ text: promptText }];
-        if (cropImg) {
-          parts.push({
-            inline_data: {
-              mime_type: "image/jpeg",
-              data: cropImg
-            }
-          });
-        }
-        const raw = await callGeminiApi(parts);
-        result = Array.isArray(raw) ? raw[0] : raw;
+        activateTab("tabAuditQueue");
+        renderAuditQueue();
+        const modeNote = useLiveApi ? `Gemini (${state.geminiModel}) Visual Review` : "Local OCR Heuristic Engine";
+        showToast(`${modeNote} generated ${suggestions.length} suggestions. Click "Apply All" or inspect table.`);
       }
+    } catch (err) {
+      console.error(err);
+      showToast("Gemini analysis error: " + err.message, "error");
+    } finally {
+      state.isBatchAiRunning = false;
+      if (btn) {
+        btn.disabled = false;
+        btn.innerHTML = origText;
+      }
+    }
+  }
 
-      state.activeSingleAiSuggestion = {
-        pageNum,
-        wordIndex,
-        action: result.action || "approve",
-        suggested_word: result.suggested_word || w.word,
-        reason: result.reason || "Audited by Gemini."
-      };
+  async function runSingleWordAiSuggest() {
+    const sel = getSelectedWord();
+    if (!sel) return;
+    const { pageNum, wordIndex, word: w } = sel;
+    const ctx = extractSurroundingContext(pageNum, wordIndex);
+    const origBtnHtml = dom.btnAiSuggest ? dom.btnAiSuggest.innerHTML : "";
+    if (dom.btnAiSuggest) dom.btnAiSuggest.textContent = "Checking...";
+
+    try {
+      const raw = state.geminiApiKey
+        ? await callGeminiApi(buildSingleWordCorrectionParts(w, pageNum, ctx))
+        : applyHeuristicOcrFix(w.word, ctx);
+      const normalized = normalizeAiResult(Array.isArray(raw) ? raw[0] : raw, w.word, "Audited by Gemini.");
+      state.activeSingleAiSuggestion = Object.assign({ pageNum, wordIndex }, normalized);
 
       if (dom.inspAiSuggestionBox) {
         dom.inspAiSuggestionBox.style.display = "flex";
         if (dom.inspAiActionBadge) {
-          dom.inspAiActionBadge.textContent = result.action === "correct" ? "Suggest Fix" : "Approve As-Is";
-          dom.inspAiActionBadge.className = `kpi-badge ${result.action === "correct" ? "low" : "high"}`;
+          const isCorrect = state.activeSingleAiSuggestion.action === "correct";
+          dom.inspAiActionBadge.textContent = isCorrect ? "Suggest Fix" : "Approve As-Is";
+          dom.inspAiActionBadge.className = `kpi-badge ${isCorrect ? "low" : "high"}`;
         }
-        if (dom.inspAiSuggestedWord) dom.inspAiSuggestedWord.textContent = result.suggested_word;
-        if (dom.inspAiReason) dom.inspAiReason.textContent = result.reason;
+        if (dom.inspAiSuggestedWord) dom.inspAiSuggestedWord.textContent = state.activeSingleAiSuggestion.suggested_word;
+        if (dom.inspAiReason) dom.inspAiReason.textContent = state.activeSingleAiSuggestion.reason;
       }
     } catch (err) {
       showToast("AI Suggestion error: " + err.message, "error");
     } finally {
-      if (dom.btnAiSuggest) dom.btnAiSuggest.innerHTML = `
-        <svg class="ai-action-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <path d="M12 2v4m0 12v4M4.93 4.93l2.83 2.83m8.48 8.48l2.83 2.83M2 12h4m12 0h4"/>
-        </svg>
-        <span>AI Suggest</span>
-      `;
+      if (dom.btnAiSuggest) dom.btnAiSuggest.innerHTML = origBtnHtml;
     }
   }
 
-  // Accept Single Inspector AI Suggestion
-  function acceptSingleAiSuggestion() {
-    if (!state.activeSingleAiSuggestion) return;
-    const { pageNum, wordIndex, action, suggested_word, reason } = state.activeSingleAiSuggestion;
+  function applySuggestionToWord(pageNum, wordIdx, { action, suggested_word, reason }) {
     const page = state.data.pages[pageNum - 1];
-    if (!page || !page.words[wordIndex]) return;
+    if (!page || typeof wordIdx !== "number" || wordIdx < 0 || !page.words[wordIdx]) return null;
 
-    pushHistorySnapshot();
-    const w = page.words[wordIndex];
-    w.original_word = w.word;
+    const w = page.words[wordIdx];
+    if (w.original_word === undefined) w.original_word = w.word;
     w.suggested_word = suggested_word;
     w.correction_source = state.geminiModel;
     w.correction_reason = reason;
-    w.confidence = 1.0;
 
     if (action === "correct" && suggested_word !== w.word) {
       w.word = suggested_word;
+      w.confidence = 1.0;
       w.llm_corrected = true;
-    } else {
+    } else if (action === "approve") {
+      w.confidence = 1.0;
       w.llm_approved = true;
     }
-
-    rebuildFullText();
-    recalculateMetrics();
-    renderVisualPage();
-    renderTextFlow();
-    renderAuditQueue();
-    selectWord(pageNum, wordIndex);
-    showToast(`Accepted Gemini recommendation for "${w.word}"`);
+    return w;
   }
 
-  // Apply Single Row Suggestion from AI Review Table
+  function acceptSingleAiSuggestion() {
+    if (!state.activeSingleAiSuggestion) return;
+    const { pageNum, wordIndex } = state.activeSingleAiSuggestion;
+    const page = state.data.pages[pageNum - 1];
+    if (!page || !page.words[wordIndex]) return;
+
+    pushHistorySnapshot(pageNum);
+    const w = applySuggestionToWord(pageNum, wordIndex, state.activeSingleAiSuggestion);
+    state.data.metadata.llm_model = state.geminiModel;
+    refreshWorkspace({ rebuildText: true, dirtyPageNum: pageNum });
+    selectWord(pageNum, wordIndex, { skipRender: true });
+    showToast(`Accepted Gemini recommendation for "${w.word || w.original_word}"`);
+  }
+
   function applySingleAiSuggestion(idx) {
     const s = state.aiSuggestions[idx];
     if (!s) return;
 
-    pushHistorySnapshot();
-    const page = state.data.pages[s.page - 1];
-    if (page && page.words[s.wordIndex]) {
-      const w = page.words[s.wordIndex];
-      w.original_word = s.original_word;
-      w.suggested_word = s.suggested_word;
-      w.correction_source = state.geminiModel;
-      w.correction_reason = s.reason;
-      w.confidence = 1.0;
-
-      if (s.action === "correct" && s.suggested_word !== s.original_word) {
-        w.word = s.suggested_word;
-        w.llm_corrected = true;
-      } else {
-        w.llm_approved = true;
-      }
+    pushHistorySnapshot(s.page);
+    const updated = applySuggestionToWord(s.page, getSuggestionWordIndex(s), s);
+    if (updated) {
+      state.data.metadata.llm_model = state.geminiModel;
     }
 
     state.aiSuggestions.splice(idx, 1);
-    rebuildFullText();
-    recalculateMetrics();
-    renderVisualPage();
-    renderTextFlow();
-    renderAuditQueue();
+    refreshWorkspace({ rebuildText: true, dirtyPageNum: s.page });
     showToast(`Applied AI fix for "${s.original_word}"`);
   }
 
-  // Apply All AI Suggestions (Option A / Option B)
-  function applyAllAiSuggestions(onlyCorrections = false) {
+  function applyAllAiSuggestions({ onlyCorrections = false } = {}) {
     const suggestions = state.aiSuggestions || [];
     if (suggestions.length === 0) return;
 
@@ -3276,43 +3477,26 @@ Return a single JSON object:
 
     suggestions.forEach(s => {
       if (onlyCorrections && s.action !== "correct") return;
-      const page = state.data.pages[s.page - 1];
-      if (page && page.words[s.wordIndex]) {
-        const w = page.words[s.wordIndex];
-        w.original_word = s.original_word;
-        w.suggested_word = s.suggested_word;
-        w.correction_source = state.geminiModel;
-        w.correction_reason = s.reason;
-        w.confidence = 1.0;
-
-        if (s.action === "correct" && s.suggested_word !== s.original_word) {
-          w.word = s.suggested_word;
-          w.llm_corrected = true;
-        } else {
-          w.llm_approved = true;
-        }
+      if (applySuggestionToWord(s.page, getSuggestionWordIndex(s), s)) {
         appliedCount++;
       }
     });
 
+    if (appliedCount > 0) {
+      state.data.metadata.llm_model = state.geminiModel;
+    }
     state.aiSuggestions = [];
-    rebuildFullText();
-    recalculateMetrics();
-    renderVisualPage();
-    renderTextFlow();
-    renderAuditQueue();
+    refreshWorkspace({ rebuildText: true });
     showToast(`Successfully applied ${appliedCount} AI recommendations!`);
   }
 
-  // Clear AI Suggestions
   function clearAiSuggestions() {
     state.aiSuggestions = [];
     renderAuditQueue();
   }
 
-  // Navigate Issue Items
   function navigateIssues(direction) {
-    const list = state.data.low_confidence_words || [];
+    const list = state.lowConfItems || [];
     if (list.length === 0) return;
 
     let currentIndex = -1;
@@ -3333,19 +3517,25 @@ Return a single JSON object:
     }
   }
 
-  function rebuildFullText() {
-    state.data.pages.forEach(page => {
-      page.text = page.words.map(w => w.word).join(" ");
-    });
-    state.data.full_text = state.data.pages.map(p => p.text).join("\n\n");
+  function rebuildFullText(dirtyPageNum = null) {
+    if (dirtyPageNum !== null) {
+      const page = state.data.pages[dirtyPageNum - 1];
+      if (page) {
+        page.text = page.words.map(w => w.word).filter(t => t && t.trim()).join(" ");
+      }
+    } else {
+      state.data.pages.forEach(page => {
+        page.text = page.words.map(w => w.word).filter(t => t && t.trim()).join(" ");
+      });
+    }
+    state.data.full_text = state.data.pages.map(p => p.text).filter(t => t && t.trim()).join("\n\n");
   }
 
-  // Gemini Settings Modal Handlers
   function openGeminiSettingsModal() {
     if (dom.geminiApiKeyInput) dom.geminiApiKeyInput.value = state.geminiApiKey;
     if (dom.geminiModelSelect) dom.geminiModelSelect.value = state.geminiModel;
-    if (dom.geminiThinkingBudgetInput) dom.geminiThinkingBudgetInput.value = state.geminiThinkingBudget || 2048;
-    if (dom.geminiPreprocessCheckbox) dom.geminiPreprocessCheckbox.checked = state.geminiPreprocess !== false;
+    if (dom.geminiThinkingBudgetInput) dom.geminiThinkingBudgetInput.value = state.geminiThinkingBudget;
+    if (dom.geminiPreprocessCheckbox) dom.geminiPreprocessCheckbox.checked = state.geminiPreprocess;
     if (dom.radioModeStaged && dom.radioModeDirect) {
       dom.radioModeStaged.checked = state.aiWorkflowMode === "staged";
       dom.radioModeDirect.checked = state.aiWorkflowMode === "direct";
@@ -3360,50 +3550,49 @@ Return a single JSON object:
   function saveGeminiSettings() {
     if (dom.geminiApiKeyInput) {
       state.geminiApiKey = dom.geminiApiKeyInput.value.trim();
-      setStored("pdf_gemini_api_key", state.geminiApiKey);
+      setSessionStored(STORAGE_KEYS.apiKey, state.geminiApiKey);
     }
     if (dom.geminiModelSelect) {
       state.geminiModel = dom.geminiModelSelect.value;
-      setStored("pdf_gemini_model", state.geminiModel);
+      setStored(STORAGE_KEYS.model, state.geminiModel);
     }
     if (dom.geminiThinkingBudgetInput) {
-      state.geminiThinkingBudget = parseInt(dom.geminiThinkingBudgetInput.value, 10) || 0;
-      setStored("pdf_gemini_thinking_budget", state.geminiThinkingBudget.toString());
+      const parsedBudget = parseInt(dom.geminiThinkingBudgetInput.value, 10);
+      state.geminiThinkingBudget = Number.isFinite(parsedBudget) ? Math.max(0, Math.min(MAX_THINKING_BUDGET, parsedBudget)) : 0;
+      setStored(STORAGE_KEYS.thinkingBudget, state.geminiThinkingBudget.toString());
     }
     if (dom.geminiPreprocessCheckbox) {
       state.geminiPreprocess = dom.geminiPreprocessCheckbox.checked;
-      setStored("pdf_gemini_preprocess", state.geminiPreprocess ? "true" : "false");
+      setStored(STORAGE_KEYS.preprocess, state.geminiPreprocess ? "true" : "false");
     }
     if (dom.radioModeDirect) {
       state.aiWorkflowMode = dom.radioModeDirect.checked ? "direct" : "staged";
-      setStored("pdf_gemini_mode", state.aiWorkflowMode);
+      setStored(STORAGE_KEYS.workflowMode, state.aiWorkflowMode);
     }
     closeGeminiSettingsModal();
     showToast(`Saved settings for ${state.geminiModel} (${state.aiWorkflowMode === "direct" ? "Direct Auto-Apply" : "Staged Review Table"})`);
   }
 
-  // Central Data Loading Function
   function loadDataPayload(parsed, sourceName = "") {
     if (!parsed || !parsed.pages || !parsed.metadata) {
       showToast("Invalid extraction JSON: missing pages or metadata.", "error");
       return false;
     }
+    state.docLoadId++;
+    renderedPageNum = null;
+    paintedCanvasKey = null;
+    pageImageCache.clear();
     state.data = parsed;
     state.currentPage = 1;
     state.selectedWordRef = null;
-    state.correctionCount = 0;
-    state.aiCorrectionCount = 0;
     state.aiSuggestions = parsed.llm_suggestions || [];
     state.historyStack = [];
     state.activeSingleAiSuggestion = null;
+    updateUndoButton();
 
-    const initialThreshold = parsed.metadata.low_confidence_threshold || 0.85;
-    setGlobalThreshold(initialThreshold);
-    autoFitPage("width");
-    renderTextFlow();
-    renderAuditQueue();
-    renderFullTextTab();
-    renderJsonTab();
+    computeFitZoom("width");
+    const initialThreshold = parsed.metadata.low_confidence_threshold ?? DEFAULT_THRESHOLD;
+    setGlobalThreshold(initialThreshold, { force: true });
 
     const docName = parsed.metadata.filename || sourceName || "document";
     showToast(`Loaded document: ${docName}`);
@@ -3414,57 +3603,43 @@ Return a single JSON object:
   window.loadExtractionData = loadDataPayload;
   window.setExtractionPayload = loadDataPayload;
 
-  // File Upload Handling
+  function readJsonFile(file, errorPrefix) {
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      try {
+        loadDataPayload(JSON.parse(event.target.result), file.name);
+      } catch (err) {
+        showToast(`${errorPrefix}: ${err.message}`, "error");
+      }
+    };
+    reader.readAsText(file);
+  }
+
   function handleFileSelect(e) {
     const file = e.target.files[0];
     if (!file) return;
-
     if (file.name.endsWith(".json")) {
-      const reader = new FileReader();
-      reader.onload = function (event) {
-        try {
-          const parsed = JSON.parse(event.target.result);
-          loadDataPayload(parsed, file.name);
-        } catch (err) {
-          alert("Error parsing JSON file: " + err.message);
-        }
-      };
-      reader.readAsText(file);
-    } else if (file.name.endsWith(".pdf")) {
-      state.data.metadata.filename = file.name;
-      if (dom.kpiFilename) dom.kpiFilename.textContent = file.name;
-      alert(`Loaded PDF reference: ${file.name}. To view full word bounding boxes and confidence scores, load the corresponding extraction JSON or generate a dashboard using the extraction script.`);
+      readJsonFile(file, "Error parsing JSON file");
+    } else {
+      showToast("Unsupported file type. Please load an extraction .json file.", "error");
     }
   }
 
-  // Export Corrected JSON File
-  async function exportJson() {
-    if (state.selectedWordRef && dom.inspEditInput) {
-      const { pageNum, wordIndex } = state.selectedWordRef;
-      const page = state.data.pages[pageNum - 1];
-      if (page && page.words[wordIndex]) {
-        const inputVal = dom.inspEditInput.value.trim();
-        if (inputVal && inputVal !== page.words[wordIndex].word) {
-          page.words[wordIndex].word = inputVal;
-          page.words[wordIndex].confidence = 1.0;
-          page.words[wordIndex].human_corrected = true;
-          rebuildFullText();
-        }
-      }
-    }
+  function flushPendingInspectorEdit() {
+    if (!dom.inspEditInput) return false;
+    const sel = getSelectedWord();
+    if (!sel) return false;
+    const inputVal = dom.inspEditInput.value.trim();
+    if (!inputVal || inputVal === sel.word.word) return false;
 
-    recalculateMetrics();
-    state.data.metadata.human_corrections_count = state.correctionCount;
-    state.data.metadata.llm_corrections_count = state.aiCorrectionCount;
-    state.data.metadata.llm_model = state.geminiModel;
-    state.data.metadata.last_modified_utc = new Date().toISOString();
+    sel.word.word = inputVal;
+    sel.word.confidence = 1.0;
+    sel.word.human_corrected = true;
+    rebuildFullText(sel.pageNum);
+    return true;
+  }
 
-    const jsonStr = JSON.stringify(state.data, null, 2);
-    const baseName = (state.data.metadata.filename || "document").replace(/\.pdf$/i, "").replace(/\.json$/i, "");
-    const filename = `${baseName}_corrected.json`;
-
-    let fileSaved = false;
-
+  async function saveJsonFile(jsonStr, filename) {
     if (window.showSaveFilePicker) {
       try {
         const handle = await window.showSaveFilePicker({
@@ -3477,51 +3652,59 @@ Return a single JSON object:
         const writable = await handle.createWritable();
         await writable.write(jsonStr);
         await writable.close();
-        fileSaved = true;
-        showToast(`Saved  successfully!`);
+        showToast(`Saved ${filename} successfully!`);
+        return "saved";
       } catch (err) {
-        if (err && err.name === "AbortError") return;
-      }
-    }
-
-    if (!fileSaved) {
-      try {
-        const blob = new Blob([jsonStr], { type: "application/json;charset=utf-8" });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = filename;
-        a.style.display = "none";
-        document.body.appendChild(a);
-        a.click();
-        fileSaved = true;
-
-        setTimeout(() => {
-          if (a.parentNode) document.body.removeChild(a);
-          URL.revokeObjectURL(url);
-        }, 60000);
-      } catch (err) {
-        console.warn("Anchor download error:", err);
+        if (err && err.name === "AbortError") return "aborted";
       }
     }
 
     try {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(jsonStr);
-      }
-    } catch (e) {}
+      const blob = new Blob([jsonStr], { type: "application/json;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      a.style.display = "none";
+      document.body.appendChild(a);
+      a.click();
 
-    const totalEdits = state.correctionCount + state.aiCorrectionCount;
-    showToast(`Downloaded  (${totalEdits} verified corrections)`);
-
-    renderJsonTab();
-    renderFullTextTab();
-    renderVisualPage();
-    renderTextFlow();
-    renderAuditQueue();
+      setTimeout(() => {
+        if (a.parentNode) document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+      }, 60000);
+    } catch (err) {
+      console.warn("Anchor download error:", err);
+    }
+    return "downloaded";
   }
 
-  // Toast Notification
+  async function exportJson() {
+    const didFlushEdit = flushPendingInspectorEdit();
+    state.data.metadata.last_modified_utc = new Date().toISOString();
+    recalculateMetrics({ skipJsonTab: true });
+
+    const jsonStr = JSON.stringify(state.data, null, 2);
+    const baseName = (state.data.metadata.filename || "document").replace(/\.pdf$/i, "").replace(/\.json$/i, "");
+    const filename = `${baseName}_corrected.json`;
+
+    const saveStatus = await saveJsonFile(jsonStr, filename);
+    if (saveStatus === "aborted") return;
+
+    await copyTextSafe(jsonStr);
+
+    const meta = state.data.metadata;
+    const totalEdits = (meta.human_corrections_count || 0) + (meta.llm_corrections_count || 0) + (meta.llm_approved_count || 0);
+    showToast(`Downloaded ${filename} (${totalEdits} verified corrections)`);
+
+    renderJsonTab(jsonStr);
+    if (didFlushEdit) {
+      renderVisualPage();
+      renderTextFlow();
+      renderAuditQueue();
+    }
+  }
+
   function showToast(message, type = "success") {
     let container = document.getElementById("toastContainer");
     if (!container) {
@@ -3545,13 +3728,16 @@ Return a single JSON object:
       setTimeout(() => {
         if (toast.parentNode) toast.parentNode.removeChild(toast);
       }, 300);
-    }, 4500);
+    }, TOAST_DURATION_MS);
   }
 
-  // View JSON Modal
   function openJsonModal() {
     recalculateMetrics();
-    if (dom.jsonModalCode) dom.jsonModalCode.textContent = JSON.stringify(state.data, null, 2);
+    if (dom.jsonModalCode) {
+      dom.jsonModalCode.textContent = dom.jsonTabCodeDisplay
+        ? dom.jsonTabCodeDisplay.textContent
+        : JSON.stringify(state.data, null, 2);
+    }
     if (dom.jsonModal) dom.jsonModal.classList.add("open");
   }
 
@@ -3559,103 +3745,196 @@ Return a single JSON object:
     if (dom.jsonModal) dom.jsonModal.classList.remove("open");
   }
 
-  function copyJsonToClipboard() {
-    const code = dom.jsonModalCode.textContent;
-    navigator.clipboard.writeText(code).then(() => {
-      dom.copyJsonBtn.textContent = "Copied!";
-      setTimeout(() => {
-        dom.copyJsonBtn.textContent = "Copy JSON";
-      }, 1500);
-    });
+  // Safe clipboard helper supporting file:// origins and sandboxed iframes
+  async function copyTextSafe(text) {
+    if (typeof navigator !== "undefined" && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch (e) {}
+    }
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.top = "-9999px";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = typeof document.execCommand === "function" ? document.execCommand("copy") : false;
+      document.body.removeChild(ta);
+      return Boolean(ok);
+    } catch (e) {
+      return false;
+    }
   }
+
+  async function copyWithButtonFeedback(text, btn, defaultLabel) {
+    const ok = await copyTextSafe(text);
+    if (ok && btn) {
+      btn.textContent = "Copied!";
+      setTimeout(() => { btn.textContent = defaultLabel; }, 1500);
+    } else if (!ok) {
+      showToast("Clipboard copy unavailable in this browser context.", "error");
+    }
+  }
+
+  const HTML_ESCAPE_MAP = {
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;"
+  };
+  const RE_HTML_ESCAPE = /[&<>"']/g;
 
   function escapeHtml(str) {
-    if (!str) return "";
-    return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    if (str === null || str === undefined) return "";
+    return String(str).replace(RE_HTML_ESCAPE, ch => HTML_ESCAPE_MAP[ch]);
   }
 
-  // Event Listeners Registration
-  function registerEvents() {
-    if (dom.themeToggleBtn) dom.themeToggleBtn.addEventListener("click", toggleTheme);
+  function stepPage(delta) {
+    const nextPage = state.currentPage + delta;
+    if (nextPage < 1 || nextPage > state.data.pages.length) return;
+    state.currentPage = nextPage;
+    renderVisualPage();
+    renderTextFlow();
+  }
 
+  function registerThemeEvents() {
+    (dom.themeButtons || []).forEach(({ el, theme }) => {
+      el.addEventListener("click", () => applyTheme(theme));
+    });
+
+    if (!systemDarkMedia) return;
+    const handleSystemThemeChange = () => {
+      if (state.theme === "system") {
+        applyTheme("system", { persist: false });
+      }
+    };
+    if (typeof systemDarkMedia.addEventListener === "function") {
+      systemDarkMedia.addEventListener("change", handleSystemThemeChange);
+    } else if (typeof systemDarkMedia.addListener === "function") {
+      systemDarkMedia.addListener(handleSystemThemeChange);
+    }
+  }
+
+  function registerToolbarEvents() {
     if (dom.thresholdSlider) {
       dom.thresholdSlider.addEventListener("input", (e) => setGlobalThreshold(e.target.value));
     }
     if (dom.thresholdNumberInput) {
-      dom.thresholdNumberInput.addEventListener("change", (e) => setGlobalThreshold(e.target.value));
       dom.thresholdNumberInput.addEventListener("input", (e) => setGlobalThreshold(e.target.value));
     }
 
     dom.filterBtns.forEach(btn => {
       btn.addEventListener("click", () => setFilterMode(btn.getAttribute("data-filter")));
     });
-
     if (dom.clearFilterBtn) dom.clearFilterBtn.addEventListener("click", () => setFilterMode("all"));
 
     if (dom.searchWordsInput) {
+      let searchTimer = null;
       dom.searchWordsInput.addEventListener("input", (e) => {
-        state.searchQuery = e.target.value.trim();
-        renderVisualPage();
-        renderTextFlow();
+        const val = e.target.value.trim();
+        if (searchTimer) clearTimeout(searchTimer);
+        searchTimer = setTimeout(() => {
+          state.searchQuery = val;
+          renderVisualPage();
+          renderTextFlow();
+        }, SEARCH_DEBOUNCE_MS);
       });
     }
+  }
 
+  function registerViewportEvents() {
     if (dom.zoomInBtn) {
       dom.zoomInBtn.addEventListener("click", () => {
-        state.zoom = Math.min(2.5, Math.round((state.zoom + 0.15) * 100) / 100);
-        renderVisualPage();
+        state.zoom = Math.min(MAX_ZOOM, Math.round((state.zoom + ZOOM_STEP) * 100) / 100);
+        applyZoomTransform();
       });
     }
     if (dom.zoomOutBtn) {
       dom.zoomOutBtn.addEventListener("click", () => {
-        state.zoom = Math.max(0.25, Math.round((state.zoom - 0.15) * 100) / 100);
-        renderVisualPage();
+        state.zoom = Math.max(MIN_ZOOM, Math.round((state.zoom - ZOOM_STEP) * 100) / 100);
+        applyZoomTransform();
       });
     }
-    if (dom.btnFitWidth) {
-      dom.btnFitWidth.addEventListener("click", () => {
-        autoFitPage("width");
-      });
-    }
-    if (dom.btnFitPage) {
-      dom.btnFitPage.addEventListener("click", () => {
-        autoFitPage("page");
-      });
-    }
+    if (dom.btnFitWidth) dom.btnFitWidth.addEventListener("click", () => autoFitPage("width"));
+    if (dom.btnFitPage) dom.btnFitPage.addEventListener("click", () => autoFitPage("page"));
     if (dom.zoomResetBtn) {
       dom.zoomResetBtn.addEventListener("click", () => {
         state.zoom = 1.0;
-        renderVisualPage();
+        applyZoomTransform();
       });
     }
 
-    // Auto-fit on window resize
+    let resizeRafPending = false;
     window.addEventListener("resize", () => {
-      if (state.data && state.data.pages && state.data.pages.length) {
+      if (resizeRafPending || !state.data || !state.data.pages || !state.data.pages.length) return;
+      resizeRafPending = true;
+      requestAnimationFrame(() => {
+        resizeRafPending = false;
         autoFitPage("width");
-      }
+      });
     });
 
-    if (dom.prevPageBtn) {
-      dom.prevPageBtn.addEventListener("click", () => {
-        if (state.currentPage > 1) {
-          state.currentPage--;
-          renderVisualPage();
-          renderTextFlow();
-        }
-      });
-    }
-    if (dom.nextPageBtn) {
-      dom.nextPageBtn.addEventListener("click", () => {
-        if (state.currentPage < state.data.pages.length) {
-          state.currentPage++;
-          renderVisualPage();
-          renderTextFlow();
-        }
-      });
-    }
+    if (dom.prevPageBtn) dom.prevPageBtn.addEventListener("click", () => stepPage(-1));
+    if (dom.nextPageBtn) dom.nextPageBtn.addEventListener("click", () => stepPage(1));
+  }
 
-    // HITL & AI Action Buttons
+  function registerDelegatedListEvents() {
+    if (dom.overlayContainer) {
+      dom.overlayContainer.addEventListener("click", (e) => {
+        const boxEl = closestFromEvent(e, ".bbox-box");
+        if (!boxEl) return;
+        e.stopPropagation();
+        const idx = parseInt(boxEl.getAttribute("data-word-index"), 10);
+        if (Number.isFinite(idx)) selectWord(state.currentPage, idx);
+      });
+    }
+    if (dom.tokenFlowContainer) {
+      dom.tokenFlowContainer.addEventListener("click", (e) => {
+        const span = closestFromEvent(e, ".token-word");
+        if (!span) return;
+        const idx = parseInt(span.getAttribute("data-word-index"), 10);
+        if (Number.isFinite(idx)) selectWord(state.currentPage, idx);
+      });
+    }
+    if (dom.auditListContainer) {
+      dom.auditListContainer.addEventListener("click", (e) => {
+        const row = closestFromEvent(e, ".audit-item-row");
+        if (!row) return;
+        const pageNum = parseInt(row.getAttribute("data-page"), 10);
+        const wordIndex = parseInt(row.getAttribute("data-word-index"), 10);
+        if (Number.isFinite(pageNum) && Number.isFinite(wordIndex)) {
+          if (state.currentPage !== pageNum) state.currentPage = pageNum;
+          selectWord(pageNum, wordIndex);
+        }
+      });
+    }
+    if (dom.aiReviewTableBody) {
+      dom.aiReviewTableBody.addEventListener("click", (e) => {
+        const btn = closestFromEvent(e, "[data-ai-action]");
+        if (!btn) return;
+        const idx = parseInt(btn.getAttribute("data-index"), 10);
+        if (!Number.isFinite(idx)) return;
+        const action = btn.getAttribute("data-ai-action");
+        if (action === "apply") {
+          applySingleAiSuggestion(idx);
+        } else if (action === "jump") {
+          const s = state.aiSuggestions[idx];
+          const targetIdx = getSuggestionWordIndex(s);
+          if (s && typeof targetIdx === "number" && targetIdx >= 0) {
+            state.currentPage = s.page;
+            selectWord(s.page, targetIdx);
+          }
+        }
+      });
+    }
+  }
+
+  function registerInspectorAndAiEvents() {
     if (dom.applyCorrectionBtn) dom.applyCorrectionBtn.addEventListener("click", applyCorrection);
     if (dom.approveBtn) dom.approveBtn.addEventListener("click", approveAsIs);
     if (dom.btnAiSuggest) dom.btnAiSuggest.addEventListener("click", runSingleWordAiSuggest);
@@ -3665,74 +3944,70 @@ Return a single JSON object:
         if (dom.inspAiSuggestionBox) dom.inspAiSuggestionBox.style.display = "none";
       });
     }
-
     if (dom.inspEditInput) {
       dom.inspEditInput.addEventListener("keydown", (e) => {
         if (e.key === "Enter") applyCorrection();
       });
     }
-
     if (dom.prevIssueBtn) dom.prevIssueBtn.addEventListener("click", () => navigateIssues("prev"));
     if (dom.nextIssueBtn) dom.nextIssueBtn.addEventListener("click", () => navigateIssues("next"));
 
-    // Agentic LLM Auto-Correct Triggers
     if (dom.btnAutoCorrectGemini) dom.btnAutoCorrectGemini.addEventListener("click", runBatchAiReview);
     if (dom.btnRunAuditAi) dom.btnRunAuditAi.addEventListener("click", runBatchAiReview);
-    if (dom.btnApplyAllAiSuggestions) dom.btnApplyAllAiSuggestions.addEventListener("click", () => applyAllAiSuggestions(false));
-    if (dom.btnApplyCorrectionsOnly) dom.btnApplyCorrectionsOnly.addEventListener("click", () => applyAllAiSuggestions(true));
+    if (dom.btnApplyAllAiSuggestions) dom.btnApplyAllAiSuggestions.addEventListener("click", () => applyAllAiSuggestions());
+    if (dom.btnApplyCorrectionsOnly) dom.btnApplyCorrectionsOnly.addEventListener("click", () => applyAllAiSuggestions({ onlyCorrections: true }));
     if (dom.btnClearAiSuggestions) dom.btnClearAiSuggestions.addEventListener("click", clearAiSuggestions);
+  }
 
-    // Gemini Settings Modal
+  function registerModalAndFileEvents() {
     if (dom.btnGeminiSettings) dom.btnGeminiSettings.addEventListener("click", openGeminiSettingsModal);
     if (dom.closeSettingsModalBtn) dom.closeSettingsModalBtn.addEventListener("click", closeGeminiSettingsModal);
     if (dom.btnCancelSettings) dom.btnCancelSettings.addEventListener("click", closeGeminiSettingsModal);
     if (dom.btnSaveGeminiSettings) dom.btnSaveGeminiSettings.addEventListener("click", saveGeminiSettings);
     if (dom.toggleApiKeyVisibilityBtn) {
       dom.toggleApiKeyVisibilityBtn.addEventListener("click", () => {
-        if (dom.geminiApiKeyInput) {
-          const isPwd = dom.geminiApiKeyInput.type === "password";
-          dom.geminiApiKeyInput.type = isPwd ? "text" : "password";
-          dom.toggleApiKeyVisibilityBtn.textContent = isPwd ? "Hide" : "Show";
-        }
+        if (!dom.geminiApiKeyInput) return;
+        const isPwd = dom.geminiApiKeyInput.type === "password";
+        dom.geminiApiKeyInput.type = isPwd ? "text" : "password";
+        dom.toggleApiKeyVisibilityBtn.textContent = isPwd ? "Hide" : "Show";
       });
     }
 
-    // Tabs
     dom.tabItems.forEach(tab => {
-      tab.addEventListener("click", () => {
-        dom.tabItems.forEach(t => t.classList.remove("active"));
-        dom.tabPanes.forEach(p => p.classList.remove("active"));
-        tab.classList.add("active");
-        const targetId = tab.getAttribute("data-tab");
-        const targetPane = document.getElementById(targetId);
-        if (targetPane) targetPane.classList.add("active");
-      });
+      tab.addEventListener("click", () => activateTab(tab.getAttribute("data-tab")));
     });
 
+    if (dom.loadJsonBtn && dom.fileInput) {
+      dom.loadJsonBtn.addEventListener("click", () => dom.fileInput.click());
+    }
     if (dom.fileInput) dom.fileInput.addEventListener("change", handleFileSelect);
+    if (dom.undoBtn) dom.undoBtn.addEventListener("click", undoLastAction);
+    document.addEventListener("keydown", (e) => {
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z") {
+        const tag = document.activeElement && document.activeElement.tagName;
+        if (tag === "INPUT" || tag === "TEXTAREA") return;
+        e.preventDefault();
+        undoLastAction();
+      }
+    });
+
     if (dom.exportJsonBtn) dom.exportJsonBtn.addEventListener("click", exportJson);
     if (dom.downloadJsonTabBtn) dom.downloadJsonTabBtn.addEventListener("click", exportJson);
     if (dom.viewJsonBtn) dom.viewJsonBtn.addEventListener("click", openJsonModal);
     if (dom.closeModalBtn) dom.closeModalBtn.addEventListener("click", closeJsonModal);
-    if (dom.copyJsonBtn) dom.copyJsonBtn.addEventListener("click", copyJsonToClipboard);
+    if (dom.copyJsonBtn) {
+      dom.copyJsonBtn.addEventListener("click", () => {
+        if (dom.jsonModalCode) copyWithButtonFeedback(dom.jsonModalCode.textContent, dom.copyJsonBtn, "Copy JSON");
+      });
+    }
     if (dom.copyJsonTabBtn) {
       dom.copyJsonTabBtn.addEventListener("click", () => {
-        if (dom.jsonTabCodeDisplay) {
-          navigator.clipboard.writeText(dom.jsonTabCodeDisplay.textContent).then(() => {
-            dom.copyJsonTabBtn.textContent = "Copied!";
-            setTimeout(() => { dom.copyJsonTabBtn.textContent = "Copy JSON"; }, 1500);
-          });
-        }
+        if (dom.jsonTabCodeDisplay) copyWithButtonFeedback(dom.jsonTabCodeDisplay.textContent, dom.copyJsonTabBtn, "Copy JSON");
       });
     }
     if (dom.copyFullTextBtn) {
       dom.copyFullTextBtn.addEventListener("click", () => {
-        if (dom.fullTextDisplay) {
-          navigator.clipboard.writeText(dom.fullTextDisplay.value).then(() => {
-            dom.copyFullTextBtn.textContent = "Copied!";
-            setTimeout(() => { dom.copyFullTextBtn.textContent = "Copy Text"; }, 1500);
-          });
-        }
+        if (dom.fullTextDisplay) copyWithButtonFeedback(dom.fullTextDisplay.value, dom.copyFullTextBtn, "Copy Text");
       });
     }
     if (dom.jsonModal) {
@@ -3747,88 +4022,112 @@ Return a single JSON object:
     }
   }
 
+  function registerEvents() {
+    registerThemeEvents();
+    registerToolbarEvents();
+    registerViewportEvents();
+    registerDelegatedListEvents();
+    registerInspectorAndAiEvents();
+    registerModalAndFileEvents();
+  }
+
+  function isSafeSameOriginUrl(rawUrl) {
+    if (!rawUrl || typeof rawUrl !== "string") return false;
+    const trimmed = rawUrl.trim();
+    if (!trimmed || trimmed.startsWith("//")) return false;
+    try {
+      if (window.location.protocol === "file:") return false;
+      const resolved = new URL(trimmed, window.location.href);
+      if (resolved.protocol !== "http:" && resolved.protocol !== "https:") return false;
+      return resolved.origin === window.location.origin;
+    } catch (e) {
+      return false;
+    }
+  }
+
   function checkUrlParams() {
     try {
-      if (typeof window === "undefined" || !window.location) return;
+      if (!window.location) return false;
       const params = new URLSearchParams(window.location.search);
       const jsonParam = params.get("json") || params.get("data") || params.get("file") || params.get("src") || params.get("doc");
-      if (jsonParam) {
-        if (jsonParam.trim().startsWith("{") || jsonParam.trim().startsWith("[")) {
-          const parsed = JSON.parse(jsonParam);
-          loadDataPayload(parsed, "URL Payload");
-        } else {
-          fetch(jsonParam)
-            .then(r => {
-              if (!r.ok) throw new Error(`HTTP ${r.status}`);
-              return r.json();
-            })
-            .then(data => loadDataPayload(data, jsonParam))
-            .catch(err => console.warn("Failed to load JSON from URL parameter:", err));
-        }
+      if (!jsonParam) return false;
+
+      if (jsonParam.trim().startsWith("{") || jsonParam.trim().startsWith("[")) {
+        const parsed = JSON.parse(jsonParam);
+        return loadDataPayload(parsed, "URL Payload");
       }
+      if (!isSafeSameOriginUrl(jsonParam)) {
+        console.warn("Blocked cross-origin or unsupported URL parameter:", jsonParam);
+        return false;
+      }
+      fetch(jsonParam)
+        .then(r => {
+          if (!r.ok) throw new Error(`HTTP ${r.status}`);
+          return r.json();
+        })
+        .then(data => loadDataPayload(data, jsonParam))
+        .catch(err => console.warn("Failed to load JSON from URL parameter:", err));
+      return true;
     } catch (e) {
       console.warn("URL params check error:", e);
+      return false;
     }
+  }
+
+  function isTrustedMessageEvent(e) {
+    if (window.location && window.location.origin && window.location.origin !== "null") {
+      return e.origin === window.location.origin;
+    }
+    return e.origin === "null" && (e.source === window || e.source === window.parent);
+  }
+
+  function registerWindowHostListeners() {
+    // Listen for data from same-origin parent frame / host via postMessage
+    window.addEventListener("message", function (e) {
+      if (!isTrustedMessageEvent(e) || !e.data) return;
+      let payload = e.data.data || e.data.payload || e.data;
+      if (typeof payload === "string") {
+        try { payload = JSON.parse(payload); } catch (err) { return; }
+      }
+      if (payload && typeof payload === "object" && payload.pages && payload.metadata) {
+        loadDataPayload(payload, payload.metadata.filename || "Injected Payload");
+      }
+    });
+
+    // Global window drag & drop loader
+    window.addEventListener("dragover", (e) => { e.preventDefault(); e.stopPropagation(); });
+    window.addEventListener("drop", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      if (file && file.name.endsWith(".json")) {
+        readJsonFile(file, "Error parsing dropped JSON");
+      }
+    });
   }
 
   function init() {
     queryElements();
-    applyTheme(state.theme);
+    applyTheme(state.theme, { persist: false });
     registerEvents();
+    registerWindowHostListeners();
 
-    // Check if latest extraction data was written by extractor or pre-set on window
-    if (typeof window !== "undefined") {
-      if (window.__LATEST_EXTRACTION_DATA__) {
-        loadDataPayload(window.__LATEST_EXTRACTION_DATA__, window.__LATEST_EXTRACTION_DATA__.metadata?.filename || "Latest Extraction");
-        return;
-      }
-      if (window.__EXTRACTION_DATA__) {
-        loadDataPayload(window.__EXTRACTION_DATA__, window.__EXTRACTION_DATA__.metadata?.filename || "Host Data");
-        return;
-      }
+    if (window.__LATEST_EXTRACTION_DATA__) {
+      loadDataPayload(window.__LATEST_EXTRACTION_DATA__, window.__LATEST_EXTRACTION_DATA__.metadata?.filename || "Latest Extraction");
+      return;
+    }
+    if (window.__EXTRACTION_DATA__) {
+      loadDataPayload(window.__EXTRACTION_DATA__, window.__EXTRACTION_DATA__.metadata?.filename || "Host Data");
+      return;
     }
 
-    // Check if URL parameters specified a JSON file or payload
     checkUrlParams();
-
-    // Listen for data from parent frame / agent harness via postMessage
-    if (typeof window !== "undefined") {
-      window.addEventListener("message", function (e) {
-        if (!e.data) return;
-        let payload = e.data.data || e.data.payload || e.data;
-        if (typeof payload === "string") {
-          try { payload = JSON.parse(payload); } catch (err) {}
-        }
-        if (payload && typeof payload === "object" && payload.pages && payload.metadata) {
-          loadDataPayload(payload, payload.metadata.filename || "Injected Payload");
-        }
-      });
-
-      // Global window drag & drop loader
-      window.addEventListener("dragover", (e) => { e.preventDefault(); e.stopPropagation(); });
-      window.addEventListener("drop", (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
-        if (file && file.name.endsWith(".json")) {
-          const reader = new FileReader();
-          reader.onload = (ev) => {
-            try {
-              const parsed = JSON.parse(ev.target.result);
-              loadDataPayload(parsed, file.name);
-            } catch (err) {
-              showToast("Error parsing dropped JSON: " + err.message, "error");
-            }
-          };
-          reader.readAsText(file);
-        }
-      });
-    }
 
     if (state.data.llm_suggestions && state.data.llm_suggestions.length > 0) {
       state.aiSuggestions = state.data.llm_suggestions;
     }
-    setGlobalThreshold(state.data.metadata.low_confidence_threshold || 0.85);
+    setGlobalThreshold(state.data.metadata.low_confidence_threshold ?? DEFAULT_THRESHOLD, { force: true });
+    updateUndoButton();
   }
 
   if (document.readyState === "loading") {

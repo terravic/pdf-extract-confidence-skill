@@ -62,10 +62,23 @@ _EXACT_OCR_CORRECTIONS: Dict[str, Tuple[str, str, str, Tuple[str, ...]]] = {
     "-~DDCI": ("1-DDCI", "OCR dash-tilde corrected to digit 1 in distribution code.", "correct_form_artifact", ()),
 }
 _LEADING_ARTIFACT_CHARS = ("-", ".", "~", "^", "•")
+_LEADING_ARTIFACT_STRIP = "".join(_LEADING_ARTIFACT_CHARS)
 _MERGED_PERIOD_RE = re.compile(r"[a-z]\.[a-z]")
 _UNMATCHED_BRACKET_RE = re.compile(r"[\)\]\}]+([,\.;:!\?]?)$")
 _NUMERIC_COMMA_RE = re.compile(r"^\d+,\d+$")
 _ILLEGIBLE_SCRIBBLE_RE = re.compile(r"^[^a-zA-Z0-9]{3,}$")
+_FENCE_START_RE = re.compile(r"^```(?:json)?\s*")
+_FENCE_END_RE = re.compile(r"\s*```$")
+
+_GRAY_BINS = np.arange(256, dtype=np.float64)
+_WHITE_PIXEL = 255
+_BORDER_INK_RATIO = 0.40
+_BASELINE_WIDTH_RATIO = 0.50
+_MAX_COMB_TICK_HEIGHT_RATIO = 0.35
+_COMB_TICK_CLEAR_GAP_PX = 6
+_DEFAULT_PAGE_WIDTH_PT = 612.0
+_DEFAULT_PAGE_HEIGHT_PT = 792.0
+DEFAULT_API_TIMEOUT_SEC = 45
 
 
 def _is_int(value: Any) -> bool:
@@ -93,11 +106,15 @@ def _resolve_optional_str(
 
 
 def _pil_to_jpeg_b64(img: Image.Image, quality: int = 90) -> str:
-    if img.mode not in ("RGB", "L"):
-        img = img.convert("RGB")
-    buf = io.BytesIO()
-    img.save(buf, format="JPEG", quality=quality)
-    return base64.b64encode(buf.getvalue()).decode("ascii")
+    needs_convert = img.mode not in ("RGB", "L")
+    target = img.convert("RGB") if needs_convert else img
+    try:
+        buf = io.BytesIO()
+        target.save(buf, format="JPEG", quality=quality)
+        return base64.b64encode(buf.getbuffer()).decode("ascii")
+    finally:
+        if needs_convert:
+            target.close()
 
 
 def _decode_data_uri_image(image_data_uri: str) -> Optional[Image.Image]:
@@ -122,8 +139,8 @@ def _extract_json_array(raw_text: str) -> List[Dict[str, Any]]:
     """Parse a JSON array of objects from model output without greedy regex over-matching."""
     clean_text = raw_text.strip()
     if clean_text.startswith("```"):
-        clean_text = re.sub(r"^```(?:json)?\s*", "", clean_text)
-        clean_text = re.sub(r"\s*```$", "", clean_text).strip()
+        clean_text = _FENCE_START_RE.sub("", clean_text)
+        clean_text = _FENCE_END_RE.sub("", clean_text).strip()
 
     try:
         parsed = json.loads(clean_text)
@@ -185,16 +202,16 @@ class FormPatchPreprocessor:
         hist = np.bincount(arr.ravel(), minlength=256)
         p = hist / float(arr.size)
         omega = np.cumsum(p)
-        mu = np.cumsum(p * np.arange(256))
+        mu = np.cumsum(p * _GRAY_BINS)
         mu_t = mu[-1]
         valid = (omega > 0) & (omega < 1)
         if not np.any(valid):
             thresh = 128
         else:
-            sigma_b = np.zeros(256)
+            sigma_b = np.zeros(256, dtype=np.float64)
             sigma_b[valid] = ((mu_t * omega[valid] - mu[valid]) ** 2) / (omega[valid] * (1.0 - omega[valid]))
-            candidates = np.where(sigma_b == np.max(sigma_b))[0]
-            thresh = int(np.median(candidates)) if len(candidates) > 0 else 128
+            candidates = np.flatnonzero(sigma_b == np.max(sigma_b))
+            thresh = int(np.median(candidates))
         return (arr < thresh), thresh
 
     @staticmethod
@@ -205,33 +222,61 @@ class FormPatchPreprocessor:
         gap_offset: int,
     ) -> bool:
         """Erase narrow edge-anchored vertical comb ticks from a top-oriented 2D view."""
+        cand_cols = np.flatnonzero(ink_view[0] & ink_view[1])
+        if cand_cols.size == 0:
+            return False
+
         h = ink_view.shape[0]
         win_h = min(h, max_tick_len + 1)
-        found = False
-        for x in np.flatnonzero(ink_view[0] & ink_view[1]):
-            col_win = ink_view[:win_h, x]
-            run_len = win_h if bool(np.all(col_win)) else int(np.argmin(col_win))
-            if 2 <= run_len <= max_tick_len:
-                gap_start = run_len + gap_offset
-                if not np.any(ink_view[gap_start:min(h, gap_start + 6), x]):
-                    clean_view[:run_len, x] = 255
-                    ink_view[:run_len, x] = False
-                    found = True
-        return found
+        sub = ink_view[:win_h, cand_cols]
+        run_lens = np.where(sub.all(axis=0), win_h, np.argmin(sub, axis=0))
+
+        in_range = (run_lens >= 2) & (run_lens <= max_tick_len)
+        cand_cols = cand_cols[in_range]
+        run_lens = run_lens[in_range]
+        if cand_cols.size == 0:
+            return False
+
+        gap_start = run_lens + gap_offset
+        gap_end = np.minimum(h, gap_start + _COMB_TICK_CLEAR_GAP_PX)
+        min_gap_start = int(gap_start.min())
+        max_gap_end = int(gap_end.max())
+        if min_gap_start < h and max_gap_end > min_gap_start:
+            row_idx = np.arange(min_gap_start, max_gap_end)[:, None]
+            in_gap = (row_idx >= gap_start) & (row_idx < gap_end)
+            has_gap_ink = np.any(ink_view[min_gap_start:max_gap_end, cand_cols] & in_gap, axis=0)
+            erase_cols = cand_cols[~has_gap_ink]
+            erase_lens = run_lens[~has_gap_ink]
+        else:
+            erase_cols = cand_cols
+            erase_lens = run_lens
+
+        if erase_cols.size == 0:
+            return False
+
+        max_erase = int(erase_lens.max())
+        r_idx, c_pos = np.nonzero(np.arange(max_erase)[:, None] < erase_lens)
+        target_cols = erase_cols[c_pos]
+        clean_view[r_idx, target_cols] = _WHITE_PIXEL
+        ink_view[r_idx, target_cols] = False
+        return True
 
     @staticmethod
-    def suppress_form_artifacts(pil_img: Image.Image) -> Tuple[Image.Image, List[str]]:
-        """
-        Detect and suppress outer box borders, baseline rules, and comb tick marks
-        from a cropped PIL image patch. Returns the cleaned PIL Image and list of detected artifacts.
-        """
-        arr = np.array(pil_img.convert("L"), dtype=np.uint8)
-        h, w = arr.shape
-        if h < 4 or w < 4:
-            return pil_img, []
+    def _suppress_form_artifacts_array(pil_img: Image.Image) -> Tuple[Optional[np.ndarray], List[str]]:
+        """Run form-artifact suppression and return (cleaned_uint8_array_or_None, detected_artifacts)."""
+        needs_convert = pil_img.mode != "L"
+        gray_img = pil_img.convert("L") if needs_convert else pil_img
+        try:
+            clean_arr = np.array(gray_img, dtype=np.uint8)
+        finally:
+            if needs_convert:
+                gray_img.close()
 
-        is_ink, _ = FormPatchPreprocessor.binarize_otsu(arr)
-        clean_arr = arr.copy()
+        h, w = clean_arr.shape
+        if h < 4 or w < 4:
+            return None, []
+
+        is_ink, _ = FormPatchPreprocessor.binarize_otsu(clean_arr)
         artifacts_found: set[str] = set()
 
         # 1. Outer box border clipping across top, bottom, left, right margins
@@ -244,39 +289,43 @@ class FormPatchPreprocessor:
             (slice(None), slice(-margin_x, None)),
         )
         for sy, sx in border_slices:
-            if np.mean(is_ink[sy, sx]) > 0.40:
-                clean_arr[sy, sx] = 255
+            if np.mean(is_ink[sy, sx]) > _BORDER_INK_RATIO:
+                clean_arr[sy, sx] = _WHITE_PIXEL
                 is_ink[sy, sx] = False
                 artifacts_found.add("outer_box_border")
 
         # 2. Horizontal baseline detection (lines spanning > 50% of width)
         row_ink_count = np.sum(is_ink, axis=1)
-        for y in np.flatnonzero(row_ink_count > 0.50 * w):
+        for y in np.flatnonzero(row_ink_count > _BASELINE_WIDTH_RATIO * w):
             artifacts_found.add("baseline_rule")
             # Preserve pixels where ink exists both above and below (vertical crossing stroke)
-            above = np.zeros(w, dtype=bool)
-            if y > 0:
-                above |= is_ink[y - 1]
-            if y > 1:
-                above |= is_ink[y - 2]
-            below = np.zeros(w, dtype=bool)
-            if y < h - 1:
-                below |= is_ink[y + 1]
-            if y < h - 2:
-                below |= is_ink[y + 2]
+            above = np.any(is_ink[max(0, y - 2):y], axis=0)
+            below = np.any(is_ink[y + 1:y + 3], axis=0)
             erase = ~(above & below)
-            clean_arr[y, erase] = 255
+            clean_arr[y, erase] = _WHITE_PIXEL
             is_ink[y, erase] = False
 
         # 3. Comb ticks: narrow vertical segments (height 2..35% h) anchored at top/bottom edge
-        max_tick_len = int(h * 0.35)
+        max_tick_len = int(h * _MAX_COMB_TICK_HEIGHT_RATIO)
         if max_tick_len >= 2:
+            # Bottom ticks use gap_offset=1 to tolerate a 1px anti-aliased fringe above the tick tip
             if FormPatchPreprocessor._suppress_edge_comb_ticks(clean_arr[::-1], is_ink[::-1], max_tick_len, gap_offset=1):
                 artifacts_found.add("comb_tick")
             if FormPatchPreprocessor._suppress_edge_comb_ticks(clean_arr, is_ink, max_tick_len, gap_offset=0):
                 artifacts_found.add("comb_tick")
 
-        return Image.fromarray(clean_arr), sorted(artifacts_found)
+        return clean_arr, sorted(artifacts_found)
+
+    @staticmethod
+    def suppress_form_artifacts(pil_img: Image.Image) -> Tuple[Image.Image, List[str]]:
+        """
+        Detect and suppress outer box borders, baseline rules, and comb tick marks
+        from a cropped PIL image patch. Returns the cleaned PIL Image and list of detected artifacts.
+        """
+        clean_arr, artifacts = FormPatchPreprocessor._suppress_form_artifacts_array(pil_img)
+        if clean_arr is None:
+            return pil_img, []
+        return Image.fromarray(clean_arr), artifacts
 
     @classmethod
     def crop_dual_patch_from_image(
@@ -304,16 +353,22 @@ class FormPatchPreprocessor:
             if x1 <= x0 or bottom <= top:
                 return None, None, []
 
-            raw_crop = pil_img.crop((x0, top, x1, bottom))
-            raw_crop_rgb = raw_crop.convert("RGB") if raw_crop.mode != "RGB" else raw_crop
-            raw_crop_b64 = _pil_to_jpeg_b64(raw_crop_rgb) if encode_b64 else None
+            with pil_img.crop((x0, top, x1, bottom)) as raw_crop:
+                raw_crop_b64 = _pil_to_jpeg_b64(raw_crop) if encode_b64 else None
+                if not enable_preprocessing:
+                    return raw_crop_b64, raw_crop_b64, []
 
-            if not enable_preprocessing:
-                return raw_crop_b64, raw_crop_b64, []
+                if not encode_b64:
+                    _, artifacts = cls._suppress_form_artifacts_array(raw_crop)
+                    return None, None, artifacts
 
-            enhanced_crop, artifacts = cls.suppress_form_artifacts(raw_crop_rgb)
-            enhanced_crop_b64 = _pil_to_jpeg_b64(enhanced_crop) if encode_b64 else None
-            return raw_crop_b64, enhanced_crop_b64, artifacts
+                enhanced_crop, artifacts = cls.suppress_form_artifacts(raw_crop)
+                try:
+                    enhanced_crop_b64 = _pil_to_jpeg_b64(enhanced_crop)
+                finally:
+                    if enhanced_crop is not raw_crop:
+                        enhanced_crop.close()
+                return raw_crop_b64, enhanced_crop_b64, artifacts
         except Exception as ex:
             logger.debug("Could not crop dual word image patches: %s", ex)
             return None, None, []
@@ -370,9 +425,11 @@ class GeminiWordCorrector:
         self.api_key: Optional[str] = _resolve_optional_str(
             api_key, "api_key", ("GEMINI_API_KEY", "GOOGLE_API_KEY"), default=None
         )
-        self.model: str = _resolve_optional_str(
+        resolved_model = _resolve_optional_str(
             model, "model", ("GEMINI_MODEL",), default=self.DEFAULT_MODEL
-        ) or self.DEFAULT_MODEL
+        )
+        assert resolved_model is not None
+        self.model: str = resolved_model
 
         if not _is_int(thinking_budget) or not (0 <= thinking_budget <= 8192):
             raise ValueError(f"thinking_budget must be an integer in [0, 8192], got {thinking_budget!r}")
@@ -508,8 +565,19 @@ class GeminiWordCorrector:
             return "correct", cleaned_ticks, f"Stray quote/tick artifact removed from '{word}'.", "correct_form_artifact", ["outer_box_border"]
 
         # Leading stray dashes or dots (preserve negative numbers like '-50' or '-3.14')
-        if word.startswith(_LEADING_ARTIFACT_CHARS) and len(word) > 1 and word[1].isalnum() and not (word[0] == "-" and word[1].isdigit()):
-            return "correct", word.lstrip("-.~^•"), f"Leading scan artifact removed from '{word}'.", "correct_form_artifact", ["comb_tick"]
+        if (
+            word.startswith(_LEADING_ARTIFACT_CHARS)
+            and len(word) > 1
+            and word[1].isalnum()
+            and not (word[0] == "-" and word[1].isdigit())
+        ):
+            return (
+                "correct",
+                word.lstrip(_LEADING_ARTIFACT_STRIP),
+                f"Leading scan artifact removed from '{word}'.",
+                "correct_form_artifact",
+                ["comb_tick"],
+            )
 
         # Merged periods inside lowercase words (preserve emails and URLs/domains)
         if _MERGED_PERIOD_RE.search(word) and "@" not in word and not word.lower().startswith(("http://", "https://", "www.")):
@@ -547,9 +615,30 @@ class GeminiWordCorrector:
                 "Provide api_key, set GEMINI_API_KEY, or enable mock_mode=True."
             )
 
-    def _open_request(self, req: urllib.request.Request, timeout: int = 45):
+    def _open_request(self, req: urllib.request.Request, timeout: int = DEFAULT_API_TIMEOUT_SEC):
         """Execute HTTP request without following redirects or ambient proxies."""
         return self._http_opener.open(req, timeout=timeout)
+
+    @staticmethod
+    def _parse_gemini_candidates(resp_data: Dict[str, Any]) -> List[Dict[str, Any]]:
+        """Extract JSON suggestion array from a Gemini generateContent response payload."""
+        candidates = resp_data.get("candidates", [])
+        if not candidates:
+            logger.warning("Gemini returned no candidates.")
+            return []
+
+        content_parts = candidates[0].get("content", {}).get("parts", [])
+        # Thinking mode places internal reasoning parts (thought=True) ahead of the final JSON text part
+        non_thought_parts = [
+            p["text"]
+            for p in content_parts
+            if isinstance(p, dict) and not p.get("thought", False) and isinstance(p.get("text"), str)
+        ]
+        if non_thought_parts:
+            return _extract_json_array(non_thought_parts[-1])
+        if content_parts and isinstance(content_parts[-1], dict):
+            return _extract_json_array(str(content_parts[-1].get("text", "[]")))
+        return []
 
     def _call_gemini_api(self, prompt_or_parts: Any) -> List[Dict[str, Any]]:
         """Send a generateContent request to Gemini 3.8 Flash REST API with thinking budget support."""
@@ -557,30 +646,17 @@ class GeminiWordCorrector:
             return []
         self._require_api_key()
 
-        if isinstance(prompt_or_parts, str):
-            parts = [{"text": prompt_or_parts}]
-        elif isinstance(prompt_or_parts, list):
-            parts = prompt_or_parts
-        else:
-            parts = [prompt_or_parts]
+        parts = [{"text": prompt_or_parts}] if isinstance(prompt_or_parts, str) else prompt_or_parts
 
         encoded_model = urllib.parse.quote(self.model, safe="")
         url = f"{self.API_BASE_URL}/{encoded_model}:generateContent"
-        gen_config: Dict[str, Any] = {
-            "temperature": 0.1,
-        }
-        if self.thinking_budget and self.thinking_budget > 0:
-            gen_config["thinkingConfig"] = {
-                "thinkingBudget": self.thinking_budget
-            }
+        gen_config: Dict[str, Any] = {"temperature": 0.1}
+        if self.thinking_budget > 0:
+            gen_config["thinkingConfig"] = {"thinkingBudget": self.thinking_budget}
 
         payload = {
-            "contents": [
-                {
-                    "parts": parts
-                }
-            ],
-            "generationConfig": gen_config
+            "contents": [{"parts": parts}],
+            "generationConfig": gen_config,
         }
 
         data_bytes = json.dumps(payload).encode("utf-8")
@@ -595,30 +671,9 @@ class GeminiWordCorrector:
         )
 
         try:
-            with self._open_request(req, timeout=45) as resp:
+            with self._open_request(req, timeout=DEFAULT_API_TIMEOUT_SEC) as resp:
                 resp_data = json.loads(resp.read().decode("utf-8", errors="replace"))
-                candidates = resp_data.get("candidates", [])
-                if not candidates:
-                    logger.warning("Gemini returned no candidates.")
-                    return []
-
-                content_parts = candidates[0].get("content", {}).get("parts", [])
-                # Robust Thinking-Aware Multi-Part Response Extraction:
-                # Separate non-thought text parts from internal thought reasoning traces
-                non_thought_parts = [
-                    p.get("text", "")
-                    for p in content_parts
-                    if isinstance(p, dict) and not p.get("thought", False) and isinstance(p.get("text"), str)
-                ]
-
-                if non_thought_parts:
-                    part_text = non_thought_parts[-1]
-                elif content_parts and isinstance(content_parts[-1], dict):
-                    part_text = str(content_parts[-1].get("text", "[]"))
-                else:
-                    part_text = "[]"
-
-                return _extract_json_array(part_text)
+            return self._parse_gemini_candidates(resp_data)
         except urllib.error.HTTPError as ex:
             error_body = ex.read().decode("utf-8", errors="replace") if ex.fp else str(ex)
             logger.error("Gemini API HTTP %d error: %s", ex.code, error_body)
@@ -626,6 +681,69 @@ class GeminiWordCorrector:
         except Exception as ex:
             logger.error("Error communicating with Gemini API: %s", ex)
             raise
+
+    def _collect_page_review_items(
+        self,
+        page: Dict[str, Any],
+        p_idx: int,
+        thresh: float,
+        start_index: int,
+        need_crop: bool,
+        encode_b64: bool,
+    ) -> Tuple[List[Dict[str, Any]], List[Tuple[int, int]]]:
+        words = page.get("words", [])
+        page_img_uri = page.get("image_data") if need_crop else None
+        p_width = page.get("width", _DEFAULT_PAGE_WIDTH_PT)
+        p_height = page.get("height", _DEFAULT_PAGE_HEIGHT_PT)
+        page_num = page.get("page_number", p_idx + 1)
+
+        page_items: List[Dict[str, Any]] = []
+        page_mapping: List[Tuple[int, int]] = []
+        decoded_page_img: Optional[Image.Image] = None
+        attempted_decode = False
+
+        try:
+            for w_idx, w in enumerate(words):
+                conf = w.get("confidence", 1.0)
+                if conf >= thresh or w.get("human_corrected") or w.get("llm_corrected"):
+                    continue
+
+                crop_b64 = None
+                enhanced_b64 = None
+                detected_artifacts: List[str] = []
+
+                if page_img_uri and "bbox" in w:
+                    if not attempted_decode:
+                        decoded_page_img = _decode_data_uri_image(page_img_uri)
+                        attempted_decode = True
+                    if decoded_page_img is not None:
+                        crop_b64, enhanced_b64, detected_artifacts = FormPatchPreprocessor.crop_dual_patch_from_image(
+                            decoded_page_img,
+                            w["bbox"],
+                            p_width,
+                            p_height,
+                            padding=6.0,
+                            enable_preprocessing=self.preprocess_patches,
+                            encode_b64=encode_b64,
+                        )
+
+                page_items.append({
+                    "index": start_index + len(page_items),
+                    "original_word": w.get("word", ""),
+                    "confidence": conf,
+                    "source": w.get("source", "ocr"),
+                    "page": page_num,
+                    "surrounding_context": self.extract_line_context(words, w_idx),
+                    "crop_image": crop_b64,
+                    "enhanced_image": enhanced_b64,
+                    "detected_artifacts": detected_artifacts,
+                })
+                page_mapping.append((p_idx, w_idx))
+        finally:
+            if decoded_page_img is not None:
+                decoded_page_img.close()
+
+        return page_items, page_mapping
 
     def _collect_review_items(
         self,
@@ -638,53 +756,11 @@ class GeminiWordCorrector:
         encode_b64 = not self.mock_mode
 
         for p_idx, page in enumerate(extraction_dict.get("pages", [])):
-            words = page.get("words", [])
-            page_img_uri = page.get("image_data") if need_crop else None
-            p_width = page.get("width", 612.0)
-            p_height = page.get("height", 792.0)
-            decoded_page_img: Optional[Image.Image] = None
-            attempted_decode = False
-
-            try:
-                for w_idx, w in enumerate(words):
-                    conf = w.get("confidence", 1.0)
-                    if conf >= thresh or w.get("human_corrected") or w.get("llm_corrected"):
-                        continue
-
-                    crop_b64 = None
-                    enhanced_b64 = None
-                    detected_artifacts: List[str] = []
-
-                    if page_img_uri and "bbox" in w:
-                        if not attempted_decode:
-                            decoded_page_img = _decode_data_uri_image(page_img_uri)
-                            attempted_decode = True
-                        if decoded_page_img is not None:
-                            crop_b64, enhanced_b64, detected_artifacts = FormPatchPreprocessor.crop_dual_patch_from_image(
-                                decoded_page_img,
-                                w["bbox"],
-                                p_width,
-                                p_height,
-                                padding=6.0,
-                                enable_preprocessing=self.preprocess_patches,
-                                encode_b64=encode_b64,
-                            )
-
-                    items_to_review.append({
-                        "index": len(items_to_review),
-                        "original_word": w.get("word", ""),
-                        "confidence": conf,
-                        "source": w.get("source", "ocr"),
-                        "page": page.get("page_number", p_idx + 1),
-                        "surrounding_context": self.extract_line_context(words, w_idx),
-                        "crop_image": crop_b64,
-                        "enhanced_image": enhanced_b64,
-                        "detected_artifacts": detected_artifacts,
-                    })
-                    item_mapping.append((p_idx, w_idx))
-            finally:
-                if decoded_page_img is not None:
-                    decoded_page_img.close()
+            page_items, page_mapping = self._collect_page_review_items(
+                page, p_idx, thresh, len(items_to_review), need_crop, encode_b64
+            )
+            items_to_review.extend(page_items)
+            item_mapping.extend(page_mapping)
 
         return items_to_review, item_mapping
 
@@ -745,6 +821,62 @@ class GeminiWordCorrector:
         raw_results = self._call_gemini_api(self._build_multimodal_parts(items_to_review))
         return self._enrich_suggestions(raw_results, items_to_review, item_mapping)
 
+    @staticmethod
+    def _non_empty_str(val: Any, default: str) -> str:
+        return val if isinstance(val, str) and val.strip() else default
+
+    @classmethod
+    def _enrich_single_suggestion(
+        cls,
+        item: Dict[str, Any],
+        p_idx: int,
+        w_idx: int,
+        resp: Optional[Dict[str, Any]],
+    ) -> Dict[str, Any]:
+        orig_word = item["original_word"]
+        detected = item.get("detected_artifacts", [])
+        base = {
+            "page": item["page"],
+            "page_index": p_idx,
+            "word_index": w_idx,
+            "original_word": orig_word,
+            "confidence": item["confidence"],
+            "source": item["source"],
+        }
+        if not resp:
+            entry = {
+                **base,
+                "suggested_word": orig_word,
+                "action": "approve",
+                "reason": "Verified within line context by Adversarial Judge.",
+                "verdict": "approve_accurate",
+            }
+            if detected:
+                entry["form_artifacts_detected"] = detected
+            return entry
+
+        raw_action = resp.get("action", "approve")
+        action = raw_action if raw_action in _VALID_ACTIONS else "uncertain"
+        raw_suggested = resp.get("suggested_word", orig_word)
+        suggested = raw_suggested if isinstance(raw_suggested, str) else orig_word
+        reason = cls._non_empty_str(resp.get("reason"), "Analyzed by Adversarial Gemini Judge.")
+        verdict = cls._non_empty_str(
+            resp.get("verdict"), _DEFAULT_VERDICT_BY_ACTION.get(action, "approve_accurate")
+        )
+        raw_artifacts = resp.get("form_artifacts_detected", detected)
+        artifacts = [a for a in raw_artifacts if isinstance(a, str)] if isinstance(raw_artifacts, list) else []
+
+        entry = {
+            **base,
+            "suggested_word": suggested,
+            "action": action,
+            "reason": reason,
+            "verdict": verdict,
+        }
+        if artifacts:
+            entry["form_artifacts_detected"] = artifacts
+        return entry
+
     def _enrich_suggestions(
         self,
         raw_results: List[Dict[str, Any]],
@@ -755,53 +887,15 @@ class GeminiWordCorrector:
         if not isinstance(raw_results, list):
             raise ValueError("LLM response must be a list of suggestion objects")
 
-        enriched: List[Dict[str, Any]] = []
         indexed_responses = {
-            r.get("index"): r
+            r["index"]: r
             for r in raw_results
             if isinstance(r, dict) and _is_int(r.get("index"))
         }
-
-        for i, item in enumerate(items_to_review):
-            resp = indexed_responses.get(i)
-            p_idx, w_idx = item_mapping[i]
-            if resp:
-                raw_action = resp.get("action", "approve")
-                action = raw_action if raw_action in _VALID_ACTIONS else "uncertain"
-                raw_suggested = resp.get("suggested_word", item["original_word"])
-                suggested = raw_suggested if isinstance(raw_suggested, str) else item["original_word"]
-                raw_reason = resp.get("reason")
-                reason = raw_reason if isinstance(raw_reason, str) and raw_reason.strip() else "Analyzed by Adversarial Gemini Judge."
-                raw_verdict = resp.get("verdict")
-                if isinstance(raw_verdict, str) and raw_verdict.strip():
-                    verdict = raw_verdict
-                else:
-                    verdict = _DEFAULT_VERDICT_BY_ACTION.get(action, "approve_accurate")
-                raw_artifacts = resp.get("form_artifacts_detected", item.get("detected_artifacts", []))
-                artifacts = [a for a in raw_artifacts if isinstance(a, str)] if isinstance(raw_artifacts, list) else []
-            else:
-                action = "approve"
-                suggested = item["original_word"]
-                reason = "Verified within line context by Adversarial Judge."
-                verdict = "approve_accurate"
-                artifacts = item.get("detected_artifacts", [])
-
-            entry = {
-                "page": item["page"],
-                "page_index": p_idx,
-                "word_index": w_idx,
-                "original_word": item["original_word"],
-                "suggested_word": suggested,
-                "action": action,
-                "reason": reason,
-                "confidence": item["confidence"],
-                "source": item["source"],
-                "verdict": verdict,
-            }
-            if artifacts:
-                entry["form_artifacts_detected"] = artifacts
-            enriched.append(entry)
-        return enriched
+        return [
+            self._enrich_single_suggestion(item, p_idx, w_idx, indexed_responses.get(i))
+            for i, (item, (p_idx, w_idx)) in enumerate(zip(items_to_review, item_mapping))
+        ]
 
     @staticmethod
     def _normalize_suggestion(s: Any) -> Optional[Tuple[Dict[str, Any], int, int, Optional[str]]]:
@@ -835,64 +929,81 @@ class GeminiWordCorrector:
 
         return clean_item, p_idx, word_idx, (raw_suggested if isinstance(raw_suggested, str) else None)
 
+    @staticmethod
+    def _prune_and_summarize_page(
+        page: Dict[str, Any],
+        thresh: float,
+    ) -> Tuple[int, float, float, int, int, List[Dict[str, Any]]]:
+        """Drop purged empty tokens from a page, update page fields, and return rollup counters."""
+        kept_words: List[Dict[str, Any]] = []
+        low_items: List[Dict[str, Any]] = []
+        page_sum_conf = 0.0
+        page_min_conf = 1.0
+        llm_corrected = 0
+        llm_approved = 0
+        page_num = page["page_number"]
+
+        for w in page.get("words", []):
+            if not w.get("word", "").strip():
+                if w.get("llm_corrected"):
+                    llm_corrected += 1
+                continue
+            kept_words.append(w)
+            conf = w["confidence"]
+            page_sum_conf += conf
+            if conf < page_min_conf:
+                page_min_conf = conf
+            if w.get("llm_corrected"):
+                llm_corrected += 1
+            if w.get("llm_approved"):
+                llm_approved += 1
+            if conf < thresh:
+                low_items.append({
+                    "word": w["word"],
+                    "confidence": conf,
+                    "page": page_num,
+                    "source": w["source"],
+                    "bbox": w["bbox"],
+                    "reason": "ocr_uncertainty" if w["source"] == "ocr" else "encoding_anomaly",
+                })
+
+        page["words"] = kept_words
+        page["word_count"] = len(kept_words)
+        page["text"] = " ".join(w["word"] for w in kept_words)
+        page["mean_confidence"] = round(page_sum_conf / len(kept_words), 4) if kept_words else 1.0
+        return len(kept_words), page_sum_conf, page_min_conf, llm_corrected, llm_approved, low_items
+
     def _recompute_extraction_metrics(self, extraction_dict: Dict[str, Any]) -> None:
         """Prune purged noise words and recompute page/document metrics in a single pass."""
         pages = extraction_dict.get("pages", [])
         meta = extraction_dict.setdefault("metadata", {})
         thresh = meta.get("low_confidence_threshold", 0.85)
 
-        purged_corrected_count = 0
-        retained_llm_corrected = 0
-        retained_llm_approved = 0
         total_words = 0
         sum_conf = 0.0
         min_conf = 1.0
+        llm_corrected_total = 0
+        llm_approved_total = 0
         low_list: List[Dict[str, Any]] = []
         non_empty_page_texts: List[str] = []
 
-        for p in pages:
-            kept_words: List[Dict[str, Any]] = []
-            page_sum_conf = 0.0
-            page_num = p["page_number"]
-
-            for w in p.get("words", []):
-                if not w.get("word", "").strip():
-                    if w.get("llm_corrected"):
-                        purged_corrected_count += 1
-                    continue
-                kept_words.append(w)
-                conf = w["confidence"]
-                page_sum_conf += conf
-                sum_conf += conf
-                total_words += 1
-                if conf < min_conf:
-                    min_conf = conf
-                if w.get("llm_corrected"):
-                    retained_llm_corrected += 1
-                if w.get("llm_approved"):
-                    retained_llm_approved += 1
-                if conf < thresh:
-                    low_list.append({
-                        "word": w["word"],
-                        "confidence": conf,
-                        "page": page_num,
-                        "source": w["source"],
-                        "bbox": w["bbox"],
-                        "reason": "ocr_uncertainty" if w["source"] == "ocr" else "encoding_anomaly",
-                    })
-
-            p["words"] = kept_words
-            p["word_count"] = len(kept_words)
-            p["text"] = " ".join(w["word"] for w in kept_words)
-            p["mean_confidence"] = round(page_sum_conf / len(kept_words), 4) if kept_words else 1.0
-            if p["text"].strip():
-                non_empty_page_texts.append(p["text"])
+        for page in pages:
+            w_count, p_sum, p_min, p_corr, p_appr, p_low = self._prune_and_summarize_page(page, thresh)
+            total_words += w_count
+            sum_conf += p_sum
+            if w_count and p_min < min_conf:
+                min_conf = p_min
+            llm_corrected_total += p_corr
+            llm_approved_total += p_appr
+            low_list.extend(p_low)
+            if page["text"].strip():
+                non_empty_page_texts.append(page["text"])
 
         extraction_dict["full_text"] = "\n\n".join(non_empty_page_texts)
         meta["total_words"] = total_words
         meta["low_confidence_count"] = len(low_list)
-        meta["llm_corrections_count"] = retained_llm_corrected + purged_corrected_count
-        meta["llm_approved_count"] = retained_llm_approved
+        meta["llm_corrections_count"] = llm_corrected_total
+        meta["llm_approved_count"] = llm_approved_total
         meta["llm_model"] = self.model
         meta["thinking_budget"] = self.thinking_budget
         meta["mean_confidence"] = round(sum_conf / total_words, 4) if total_words else 1.0

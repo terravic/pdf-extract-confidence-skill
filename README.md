@@ -402,8 +402,8 @@ The UI Dashboard (`skills/pdf-extract-confidence/ui/index.html`) is a responsive
      - Enumerates all tokens currently scoring below the active cutoff threshold.
      - Displays word text, confidence score badge, source, and page number with a one-click **[Inspect]** jump button.
 
-6. **Light and Dark Theme Toggle**:
-   - Theme toggle button in the header (`[Dark Mode]` / `[Light Mode]`).
+6. **Light, Dark, and System Theme Selector**:
+   - Icon-only 3-way segmented theme selector (Light / Dark / System) in the header with live OS `prefers-color-scheme` sync.
    - Uses tailored CSS color tokens and persists user preference safely across sessions.
 
 7. **Import and Export**:
@@ -560,7 +560,7 @@ The generated HTML dashboard provides a self-contained, browser-based human-in-t
    - Click the **Audit Queue** tab in the right pane to browse all sub-threshold tokens.
    - Click **Inspect** beside any entry to pan and highlight the token on the PDF page.
 6. **Switching Themes**:
-   - Toggle between **[Dark Mode]** and **[Light Mode]** using the header button.
+   - Switch between **Light**, **Dark**, and **System** themes using the icon-only segmented selector in the header.
 7. **Exporting Data**:
    - Click **Export Corrected JSON** to download the updated JSON payload containing all manual edits, AI suggestions, modified word counts, and confidence metrics.
 

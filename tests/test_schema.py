@@ -125,41 +125,13 @@ class TestSchemaValidation(unittest.TestCase):
         self.assertIsNotNone(error)
 
     def test_invalid_confidence_range_rejected(self):
-        valid_dict = {
-            "metadata": {
-                "filename": "test.pdf",
-                "total_pages": 1,
-                "extraction_engine": "test",
-                "timestamp_utc": "2026-08-28T12:00:00Z",
-                "total_words": 1,
-                "mean_confidence": 1.5,  # Out of range > 1.0
-                "min_confidence": 1.5,
-                "low_confidence_count": 0,
-                "low_confidence_threshold": 0.85,
-            },
-            "full_text": "word",
-            "pages": [
-                {
-                    "page_number": 1,
-                    "page_type": "digital",
-                    "width": 612.0,
-                    "height": 792.0,
-                    "word_count": 1,
-                    "mean_confidence": 1.5,
-                    "text": "word",
-                    "words": [
-                        {
-                            "word": "word",
-                            "confidence": 1.5,  # Out of range > 1.0
-                            "source": "digital",
-                            "bbox": {"x0": 0, "top": 0, "x1": 10, "bottom": 10},
-                        }
-                    ],
-                }
-            ],
-            "low_confidence_words": [],
-        }
-        is_valid, error = validate_against_schema(valid_dict, SCHEMA_PATH)
+        invalid_dict = self._minimal_valid_doc()
+        invalid_dict["metadata"]["mean_confidence"] = 1.5  # Out of range > 1.0
+        invalid_dict["metadata"]["min_confidence"] = 1.5
+        invalid_dict["pages"][0]["mean_confidence"] = 1.5
+        invalid_dict["pages"][0]["words"][0]["confidence"] = 1.5
+        invalid_dict["low_confidence_words"] = []
+        is_valid, error = validate_against_schema(invalid_dict, SCHEMA_PATH)
         self.assertFalse(is_valid)
 
     def _minimal_valid_doc(self):

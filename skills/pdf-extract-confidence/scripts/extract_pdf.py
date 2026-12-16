@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import contextlib
 import csv
 from datetime import datetime, timezone
 import functools
@@ -29,7 +30,6 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import pdfplumber
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("pdf_confidence_extractor")
 
 _VALID_PAGE_TYPES = frozenset({"digital", "ocr", "hybrid", "empty"})
@@ -38,39 +38,60 @@ _VALID_LLM_ACTIONS = frozenset({"correct", "approve", "uncertain"})
 _BBOX_KEYS = frozenset({"x0", "top", "x1", "bottom"})
 _OCR_SPECIAL_CHARS = frozenset("*#()")
 _ANOMALY_RE = re.compile(r"[\ufffd\x00-\x08\x0b\x0c\x0e-\x1f\ue000-\uf8ff]")
-_JS_ESCAPE_RE = re.compile(r"[<>&\u2028\u2029]")
-_JS_ESCAPE_MAP = {
+_JS_ESCAPE_TABLE = str.maketrans({
     "<": "\\u003c",
     ">": "\\u003e",
     "&": "\\u0026",
     "\u2028": "\\u2028",
     "\u2029": "\\u2029",
-}
+})
 _DATA_PAYLOAD_START = "/* __DATA_PAYLOAD_START__ */"
 _DATA_PAYLOAD_END = "/* __DATA_PAYLOAD_END__ */"
+
+_PDF_POINTS_PER_INCH = 72.0
+_THERMAL_RECEIPT_MAX_WIDTH_PT = 350.0
+_TESSERACT_TIMEOUT_SEC = 120
+_CONF_OCR_DELIMITER_NOISE = 0.72
+_CONF_OCR_ALPHANUMERIC_CODE = 0.84
+_CONF_OCR_SPECIAL_CHAR = 0.81
+_CONF_OCR_CLEAN = 0.98
+
+
+def _is_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _is_finite_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def _is_unit_float(value: Any) -> bool:
+    return _is_finite_number(value) and 0.0 <= value <= 1.0
 
 
 def _validate_threshold(value: float) -> float:
     """Validate that a confidence threshold is a finite float in [0.0, 1.0]."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if not _is_unit_float(value):
         raise ValueError(f"threshold must be a finite number in [0.0, 1.0], got {value!r}")
-    fval = float(value)
-    if not math.isfinite(fval) or not (0.0 <= fval <= 1.0):
-        raise ValueError(f"threshold must be a finite number in [0.0, 1.0], got {value!r}")
-    return round(fval, 4)
+    return round(float(value), 4)
 
 
 def _validate_dpi(value: int) -> int:
     """Validate that OCR rasterization DPI is an integer in [1, 600]."""
-    if isinstance(value, bool) or not isinstance(value, int) or not (1 <= value <= 600):
+    if not _is_int(value) or not (1 <= value <= 600):
         raise ValueError(f"dpi must be an integer in [1, 600], got {value!r}")
     return value
 
 
+def _escape_js_json(raw_json: str) -> str:
+    """Escape characters that could terminate or corrupt an inline HTML <script> block."""
+    return raw_json.translate(_JS_ESCAPE_TABLE)
+
+
 def _serialize_js_json(data: Dict[str, Any]) -> str:
-    """Serialize data as JSON safe for embedding inside HTML <script> tags."""
-    raw = json.dumps(data, ensure_ascii=False, allow_nan=False)
-    return _JS_ESCAPE_RE.sub(lambda m: _JS_ESCAPE_MAP[m.group(0)], raw)
+    """Serialize data as compact JSON safe for embedding inside HTML <script> tags."""
+    raw = json.dumps(data, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+    return _escape_js_json(raw)
 
 
 def _write_stdout_utf8(text: str) -> None:
@@ -104,7 +125,7 @@ def _atomic_write_text(dest: Path, content: str) -> None:
             tmp_f.write(content)
         os.replace(tmp_path, dest)
     except Exception:
-        if tmp_path and os.path.exists(tmp_path):
+        if tmp_path:
             try:
                 os.unlink(tmp_path)
             except OSError:
@@ -114,6 +135,8 @@ def _atomic_write_text(dest: Path, content: str) -> None:
 
 class WordBox:
     """Represents a bounding box with coordinates in points."""
+
+    __slots__ = ("x0", "top", "x1", "bottom")
 
     def __init__(self, x0: float, top: float, x1: float, bottom: float):
         self.x0 = round(float(x0), 2)
@@ -132,6 +155,8 @@ class WordBox:
 
 class WordConfidenceItem:
     """Represents an individual word token with confidence and positional metadata."""
+
+    __slots__ = ("word", "confidence", "source", "bbox", "line_number")
 
     def __init__(
         self,
@@ -295,35 +320,31 @@ class PDFConfidenceExtractor:
             self.tesseract_cmd = env_cmd
         else:
             self.tesseract_cmd = self._find_tesseract()
-        self._rapidocr_engine = None
+        # Tri-state cache: None = uninitialized, False = unavailable/disabled, object = RapidOCR instance
+        self._rapidocr_engine: Any = None
 
     def _find_tesseract(self) -> Optional[str]:
         """Locate Tesseract executable on the system path or standard locations."""
-        for candidate in ("tesseract", "tesseract-ocr"):
-            found = shutil.which(candidate)
-            if found:
-                return found
-
-        # Check standard system binary installation paths
-        common_paths = [
+        candidates = (
+            "tesseract",
+            "tesseract-ocr",
             "/usr/bin/tesseract",
             "/usr/local/bin/tesseract",
             "/opt/homebrew/bin/tesseract",
             "/usr/bin/tesseract-ocr",
             "C:\\Program Files\\Tesseract-OCR\\tesseract.exe",
             "C:\\Program Files (x86)\\Tesseract-OCR\\tesseract.exe",
-        ]
-        for p in common_paths:
-            if os.path.isfile(p) and os.access(p, os.X_OK):
-                return p
+        )
+        for candidate in candidates:
+            found = shutil.which(candidate)
+            if found:
+                return found
 
-        # Check pytesseract module configuration if installed
         try:
             import pytesseract
-            if hasattr(pytesseract.pytesseract, "tesseract_cmd"):
-                cmd = pytesseract.pytesseract.tesseract_cmd
-                if shutil.which(cmd) or (os.path.isfile(cmd) and os.access(cmd, os.X_OK)):
-                    return cmd
+            cmd = getattr(pytesseract.pytesseract, "tesseract_cmd", None)
+            if cmd and shutil.which(cmd):
+                return cmd
         except ImportError:
             pass
 
@@ -350,20 +371,21 @@ class PDFConfidenceExtractor:
         # Fast-path clean tokens; only count anomalies when replacement/control/PUA glyphs exist
         if _ANOMALY_RE.search(word_text):
             anomalies = len(_ANOMALY_RE.findall(word_text))
-            valid_chars = max(0, len(word_text) - anomalies)
-            ratio = valid_chars / len(word_text)
+            ratio = (len(word_text) - anomalies) / len(word_text)
             return round(0.5 + (0.4 * ratio), 4), "encoding_anomaly"
 
         if is_ocr_source:
             if word_text.startswith(("***", "---")):
-                return 0.72, "ocr_delimiter_noise"
+                return _CONF_OCR_DELIMITER_NOISE, "ocr_delimiter_noise"
+            if word_text.isalpha() or word_text.isdigit():
+                return _CONF_OCR_CLEAN, "ocr_clean"
             has_digits = any(ch.isdigit() for ch in word_text)
             has_letters = any(ch.isalpha() for ch in word_text)
             if has_digits and has_letters:
-                return 0.84, "ocr_alphanumeric_code"
-            if any(ch in _OCR_SPECIAL_CHARS for ch in word_text):
-                return 0.81, "ocr_special_char_token"
-            return 0.98, "ocr_clean"
+                return _CONF_OCR_ALPHANUMERIC_CODE, "ocr_alphanumeric_code"
+            if not _OCR_SPECIAL_CHARS.isdisjoint(word_text):
+                return _CONF_OCR_SPECIAL_CHAR, "ocr_special_char_token"
+            return _CONF_OCR_CLEAN, "ocr_clean"
 
         return 1.0, "clean"
 
@@ -385,9 +407,10 @@ class PDFConfidenceExtractor:
             extra_attrs=["fontname"]
         )
 
-        is_ocr_font_page = any("Courier" in str(item.get("fontname", "")) for item in raw_words) or (width < 350)
-        page_type = "ocr" if is_ocr_font_page else "digital"
-        source_label = "ocr" if is_ocr_font_page else "digital"
+        is_ocr_font_page = (width < _THERMAL_RECEIPT_MAX_WIDTH_PT) or any(
+            "Courier" in (item.get("fontname") or "") for item in raw_words
+        )
+        modality = "ocr" if is_ocr_font_page else "digital"
 
         words: List[WordConfidenceItem] = []
         for item in raw_words:
@@ -406,7 +429,7 @@ class PDFConfidenceExtractor:
                 WordConfidenceItem(
                     word=text,
                     confidence=conf,
-                    source=source_label,
+                    source=modality,
                     bbox=bbox,
                 )
             )
@@ -415,7 +438,7 @@ class PDFConfidenceExtractor:
         page_text = extracted_text or " ".join(w.word for w in words)
         return PageExtractionResult(
             page_number=page_number,
-            page_type=page_type,
+            page_type=modality,
             width=width,
             height=height,
             text=page_text,
@@ -424,11 +447,16 @@ class PDFConfidenceExtractor:
 
     @staticmethod
     def _encode_pil_jpeg_data_uri(pil_img: Any, quality: int = 80) -> str:
-        rgb_img = pil_img.convert("RGB") if getattr(pil_img, "mode", "RGB") != "RGB" else pil_img
-        buf = io.BytesIO()
-        rgb_img.save(buf, format="JPEG", quality=quality)
-        b64_str = base64.b64encode(buf.getvalue()).decode("ascii")
-        return f"data:image/jpeg;base64,{b64_str}"
+        needs_convert = getattr(pil_img, "mode", "RGB") != "RGB"
+        rgb_img = pil_img.convert("RGB") if needs_convert else pil_img
+        try:
+            buf = io.BytesIO()
+            rgb_img.save(buf, format="JPEG", quality=quality)
+            b64_str = base64.b64encode(buf.getbuffer()).decode("ascii")
+            return f"data:image/jpeg;base64,{b64_str}"
+        finally:
+            if needs_convert and hasattr(rgb_img, "close"):
+                rgb_img.close()
 
     @staticmethod
     def _render_page_pil(
@@ -439,21 +467,17 @@ class PDFConfidenceExtractor:
     ) -> Any:
         import pypdfium2 as pdfium
 
-        owns_doc = pdfium_doc is None
-        doc = pdfium.PdfDocument(pdf_path) if owns_doc else pdfium_doc
-        pdf_page = None
-        bitmap = None
-        try:
+        with contextlib.ExitStack() as stack:
+            doc = pdfium.PdfDocument(pdf_path) if pdfium_doc is None else pdfium_doc
+            if pdfium_doc is None:
+                stack.callback(doc.close)
             pdf_page = doc[page_number - 1]
+            if hasattr(pdf_page, "close"):
+                stack.callback(pdf_page.close)
             bitmap = pdf_page.render(scale=scale)
+            if hasattr(bitmap, "close"):
+                stack.callback(bitmap.close)
             return bitmap.to_pil()
-        finally:
-            if bitmap is not None and hasattr(bitmap, "close"):
-                bitmap.close()
-            if pdf_page is not None and hasattr(pdf_page, "close"):
-                pdf_page.close()
-            if owns_doc:
-                doc.close()
 
     def _ocr_with_tesseract(
         self, pil_image: Any, width: float, height: float, page_number: int
@@ -472,7 +496,7 @@ class PDFConfidenceExtractor:
                 text=True,
                 encoding="utf-8",
                 errors="replace",
-                timeout=120,
+                timeout=_TESSERACT_TIMEOUT_SEC,
                 check=True,
             )
             scale_x = width / pil_image.width
@@ -480,23 +504,32 @@ class PDFConfidenceExtractor:
             words: List[WordConfidenceItem] = []
             text_tokens: List[str] = []
 
-            reader = csv.DictReader(io.StringIO(res.stdout), delimiter="\t", quoting=csv.QUOTE_NONE)
+            reader = csv.reader(io.StringIO(res.stdout), delimiter="\t", quoting=csv.QUOTE_NONE)
+            header = next(reader, None)
+            if not header:
+                return [], ""
+            col_idx = {name: idx for idx, name in enumerate(header)}
+            required_cols = ("conf", "text", "left", "top", "width", "height")
+            if not all(c in col_idx for c in required_cols):
+                return [], ""
+            i_conf, i_text, i_left, i_top, i_width, i_height = (col_idx[c] for c in required_cols)
+            min_cols = max(i_conf, i_text, i_left, i_top, i_width, i_height) + 1
+
             for row in reader:
-                conf_str = row.get("conf")
-                text_raw = row.get("text")
-                if conf_str is None or text_raw is None:
+                if len(row) < min_cols:
                     continue
-                text_val = text_raw.strip()
+                conf_str = row[i_conf]
+                text_val = row[i_text].strip()
                 if not text_val or conf_str == "-1":
                     continue
                 conf_val = float(conf_str)
                 if conf_val < 0:
                     continue
 
-                left = float(row["left"]) * scale_x
-                top = float(row["top"]) * scale_y
-                box_w = float(row["width"]) * scale_x
-                box_h = float(row["height"]) * scale_y
+                left = float(row[i_left]) * scale_x
+                top = float(row[i_top]) * scale_y
+                box_w = float(row[i_width]) * scale_x
+                box_h = float(row[i_height]) * scale_y
                 words.append(
                     WordConfidenceItem(
                         word=text_val,
@@ -511,8 +544,48 @@ class PDFConfidenceExtractor:
             logger.warning("Tesseract OCR execution encountered an error on page %d: %s", page_number, ex)
             return [], ""
         finally:
-            if tmp_img_path and os.path.exists(tmp_img_path):
-                os.unlink(tmp_img_path)
+            if tmp_img_path:
+                try:
+                    os.unlink(tmp_img_path)
+                except FileNotFoundError:
+                    pass
+
+    @staticmethod
+    def _split_rapidocr_line(
+        text_str: str,
+        x0: float,
+        top: float,
+        x1: float,
+        bottom: float,
+        score_val: float,
+    ) -> List[WordConfidenceItem]:
+        line_words = text_str.split()
+        if len(line_words) == 1:
+            return [
+                WordConfidenceItem(
+                    word=text_str,
+                    confidence=score_val,
+                    source="ocr",
+                    bbox=WordBox(x0=x0, top=top, x1=x1, bottom=bottom),
+                )
+            ]
+
+        total_len = sum(len(w) for w in line_words)
+        line_width = x1 - x0
+        curr_x = x0
+        items: List[WordConfidenceItem] = []
+        for lw in line_words:
+            w_box_width = line_width * (len(lw) / total_len)
+            items.append(
+                WordConfidenceItem(
+                    word=lw,
+                    confidence=score_val,
+                    source="ocr",
+                    bbox=WordBox(x0=curr_x, top=top, x1=min(x1, curr_x + w_box_width), bottom=bottom),
+                )
+            )
+            curr_x += w_box_width
+        return items
 
     def _ocr_with_rapidocr(
         self, pil_image: Any, width: float, height: float, page_number: int
@@ -530,7 +603,6 @@ class PDFConfidenceExtractor:
             scale_x = width / pil_image.width
             scale_y = height / pil_image.height
             words: List[WordConfidenceItem] = []
-            text_tokens: List[str] = []
 
             for box_pts, raw_text, raw_score in ocr_results:
                 text_str = str(raw_text).strip()
@@ -540,67 +612,35 @@ class PDFConfidenceExtractor:
                 score_val = round(float(raw_score), 4)
                 xs = [pt[0] for pt in box_pts]
                 ys = [pt[1] for pt in box_pts]
-                x0 = min(xs) * scale_x
-                top = min(ys) * scale_y
-                x1 = max(xs) * scale_x
-                bottom = max(ys) * scale_y
-
-                line_words = text_str.split()
-                if len(line_words) == 1:
-                    words.append(
-                        WordConfidenceItem(
-                            word=text_str,
-                            confidence=score_val,
-                            source="ocr",
-                            bbox=WordBox(x0=x0, top=top, x1=x1, bottom=bottom),
-                        )
+                words.extend(
+                    self._split_rapidocr_line(
+                        text_str,
+                        min(xs) * scale_x,
+                        min(ys) * scale_y,
+                        max(xs) * scale_x,
+                        max(ys) * scale_y,
+                        score_val,
                     )
-                    text_tokens.append(text_str)
-                    continue
-
-                total_len = max(1, sum(len(w) for w in line_words))
-                curr_x = x0
-                line_width = x1 - x0
-                for lw in line_words:
-                    w_box_width = line_width * (len(lw) / total_len)
-                    words.append(
-                        WordConfidenceItem(
-                            word=lw,
-                            confidence=score_val,
-                            source="ocr",
-                            bbox=WordBox(
-                                x0=curr_x,
-                                top=top,
-                                x1=min(x1, curr_x + w_box_width),
-                                bottom=bottom,
-                            ),
-                        )
-                    )
-                    text_tokens.append(lw)
-                    curr_x += w_box_width
-            return words, " ".join(text_tokens)
+                )
+            return words, " ".join(w.word for w in words)
         except Exception as ex:
             logger.warning("RapidOCR execution error on page %d: %s", page_number, ex)
             return [], ""
 
-    def extract_ocr_page(
+    def _extract_ocr_page_with_pil(
         self,
         page: pdfplumber.page.Page,
         page_number: int,
         pdf_path: str,
         pdfium_doc: Any = None,
-        _out_pil: Optional[List[Any]] = None,
-    ) -> PageExtractionResult:
-        """
-        Extract text and words using Optical Character Recognition (OCR) on rendered page images.
-        Supports Tesseract OCR (primary) and RapidOCR (pure-Python ONNX fallback).
-        """
+    ) -> Tuple[PageExtractionResult, Optional[Any]]:
+        """Run OCR extraction and return (result, rendered_pil_image) so callers can reuse the render."""
         width = float(page.width)
         height = float(page.height)
         pil_image = None
 
         try:
-            scale_factor = max(1.0, float(self.dpi) / 72.0)
+            scale_factor = max(1.0, float(self.dpi) / _PDF_POINTS_PER_INCH)
             pil_image = self._render_page_pil(pdf_path, page_number, scale_factor, pdfium_doc=pdfium_doc)
         except Exception as ex:
             logger.warning("Failed to render page %d with pypdfium2: %s", page_number, ex)
@@ -610,15 +650,15 @@ class PDFConfidenceExtractor:
                 if self.tesseract_cmd:
                     words, page_text = self._ocr_with_tesseract(pil_image, width, height, page_number)
                     if words:
-                        return PageExtractionResult(page_number, "ocr", width, height, page_text, words)
+                        return PageExtractionResult(page_number, "ocr", width, height, page_text, words), pil_image
 
                 words, page_text = self._ocr_with_rapidocr(pil_image, width, height, page_number)
                 if words:
-                    return PageExtractionResult(page_number, "ocr", width, height, page_text, words)
+                    return PageExtractionResult(page_number, "ocr", width, height, page_text, words), pil_image
 
             digital_result = self.extract_digital_page(page, page_number)
             if digital_result.words:
-                return digital_result
+                return digital_result, pil_image
 
             logger.warning(
                 "Page %d contains scanned raster image content but no OCR engine is available. "
@@ -633,13 +673,52 @@ class PDFConfidenceExtractor:
                 "[Scanned image content - OCR engine required for pixel recognition. "
                 "Install 'tesseract-ocr' or 'rapidocr-onnxruntime' to process scanned pages]"
             )
-            return PageExtractionResult(page_number, "ocr", width, height, placeholder_text, [])
-        finally:
-            if pil_image is not None:
-                if _out_pil is not None:
-                    _out_pil.append(pil_image)
-                elif hasattr(pil_image, "close"):
-                    pil_image.close()
+            return PageExtractionResult(page_number, "ocr", width, height, placeholder_text, []), pil_image
+        except Exception:
+            if pil_image is not None and hasattr(pil_image, "close"):
+                pil_image.close()
+            raise
+
+    def extract_ocr_page(
+        self,
+        page: pdfplumber.page.Page,
+        page_number: int,
+        pdf_path: str,
+        pdfium_doc: Any = None,
+    ) -> PageExtractionResult:
+        """
+        Extract text and words using Optical Character Recognition (OCR) on rendered page images.
+        Supports Tesseract OCR (primary) and RapidOCR (pure-Python ONNX fallback).
+        """
+        result, pil_image = self._extract_ocr_page_with_pil(page, page_number, pdf_path, pdfium_doc=pdfium_doc)
+        if pil_image is not None and hasattr(pil_image, "close"):
+            pil_image.close()
+        return result
+
+    def _encode_pre_rendered_preview(
+        self,
+        pre_rendered_pil: Any,
+        page: Optional[pdfplumber.page.Page],
+        scale: float,
+    ) -> Optional[str]:
+        try:
+            resized_img = None
+            target_img = pre_rendered_pil
+            if page is not None:
+                target_w = max(1, int(round(float(page.width) * scale)))
+                target_h = max(1, int(round(float(page.height) * scale)))
+                if pre_rendered_pil.width > target_w or pre_rendered_pil.height > target_h:
+                    from PIL import Image
+
+                    resized_img = pre_rendered_pil.resize((target_w, target_h), Image.Resampling.BILINEAR)
+                    target_img = resized_img
+            try:
+                return self._encode_pil_jpeg_data_uri(target_img)
+            finally:
+                if resized_img is not None and hasattr(resized_img, "close"):
+                    resized_img.close()
+        except Exception:
+            return None
 
     def _render_page_image_b64(
         self,
@@ -652,18 +731,9 @@ class PDFConfidenceExtractor:
     ) -> Optional[str]:
         """Render a PDF page to base64 JPEG data URI for visual UI dashboard display."""
         if pre_rendered_pil is not None:
-            try:
-                img = pre_rendered_pil
-                if page is not None:
-                    target_w = max(1, int(round(float(page.width) * scale)))
-                    target_h = max(1, int(round(float(page.height) * scale)))
-                    if img.width > target_w or img.height > target_h:
-                        from PIL import Image
-
-                        img = img.resize((target_w, target_h), Image.Resampling.BILINEAR)
-                return self._encode_pil_jpeg_data_uri(img)
-            except Exception:
-                pass
+            encoded = self._encode_pre_rendered_preview(pre_rendered_pil, page, scale)
+            if encoded is not None:
+                return encoded
 
         try:
             pil_img = self._render_page_pil(pdf_path, page_number, scale, pdfium_doc=pdfium_doc)
@@ -675,13 +745,54 @@ class PDFConfidenceExtractor:
         except Exception:
             pass
 
+        resolution = max(1, int(round(_PDF_POINTS_PER_INCH * scale)))
         try:
             if page is not None:
-                return self._encode_pil_jpeg_data_uri(page.to_image(resolution=108).original)
+                orig = page.to_image(resolution=resolution).original
+                try:
+                    return self._encode_pil_jpeg_data_uri(orig)
+                finally:
+                    if hasattr(orig, "close"):
+                        orig.close()
             with pdfplumber.open(pdf_path) as pdf:
-                return self._encode_pil_jpeg_data_uri(pdf.pages[page_number - 1].to_image(resolution=108).original)
+                orig = pdf.pages[page_number - 1].to_image(resolution=resolution).original
+                try:
+                    return self._encode_pil_jpeg_data_uri(orig)
+                finally:
+                    if hasattr(orig, "close"):
+                        orig.close()
         except Exception:
             return None
+
+    def _extract_single_page(
+        self,
+        page: pdfplumber.page.Page,
+        page_number: int,
+        path_str: str,
+        mode: str,
+        pdfium_doc: Any,
+    ) -> Tuple[PageExtractionResult, Optional[Any]]:
+        if mode == "digital":
+            return self.extract_digital_page(page, page_number), None
+        if mode == "ocr":
+            return self._extract_ocr_page_with_pil(page, page_number, path_str, pdfium_doc=pdfium_doc)
+
+        raw_text = (page.extract_text(layout=False) or "") if page.chars else ""
+        if raw_text.strip():
+            return self.extract_digital_page(page, page_number, precomputed_text=raw_text), None
+        if page.images:
+            return self._extract_ocr_page_with_pil(page, page_number, path_str, pdfium_doc=pdfium_doc)
+        return (
+            PageExtractionResult(
+                page_number=page_number,
+                page_type="empty",
+                width=float(page.width),
+                height=float(page.height),
+                text="",
+                words=[],
+            ),
+            None,
+        )
 
     def extract(
         self,
@@ -705,7 +816,6 @@ class PDFConfidenceExtractor:
 
         confidence_threshold = _validate_threshold(threshold) if threshold is not None else self.default_threshold
         pages_result: List[PageExtractionResult] = []
-        engine_type = "hybrid_extractor"
         path_str = str(path)
 
         pdfium_doc = None
@@ -719,28 +829,7 @@ class PDFConfidenceExtractor:
         try:
             with pdfplumber.open(path) as pdf:
                 for idx, page in enumerate(pdf.pages, start=1):
-                    rendered_ocr_pil: List[Any] = []
-                    if mode == "digital":
-                        result = self.extract_digital_page(page, idx)
-                    elif mode == "ocr":
-                        result = self.extract_ocr_page(page, idx, path_str, pdfium_doc=pdfium_doc, _out_pil=rendered_ocr_pil)
-                    else:  # auto mode
-                        raw_text = (page.extract_text(layout=False) or "") if page.chars else ""
-                        if raw_text.strip():
-                            result = self.extract_digital_page(page, idx, precomputed_text=raw_text)
-                        elif page.images:
-                            result = self.extract_ocr_page(page, idx, path_str, pdfium_doc=pdfium_doc, _out_pil=rendered_ocr_pil)
-                        else:
-                            result = PageExtractionResult(
-                                page_number=idx,
-                                page_type="empty",
-                                width=float(page.width),
-                                height=float(page.height),
-                                text="",
-                                words=[],
-                            )
-
-                    pre_pil = rendered_ocr_pil[0] if rendered_ocr_pil else None
+                    result, pre_pil = self._extract_single_page(page, idx, path_str, mode, pdfium_doc)
                     try:
                         page_img_b64 = self._render_page_image_b64(
                             path_str,
@@ -752,10 +841,11 @@ class PDFConfidenceExtractor:
                     finally:
                         if pre_pil is not None and hasattr(pre_pil, "close"):
                             pre_pil.close()
+                        if hasattr(page, "flush_cache"):
+                            page.flush_cache()
 
                     if page_img_b64:
                         result.image_data = page_img_b64
-
                     pages_result.append(result)
         finally:
             if pdfium_doc is not None:
@@ -763,7 +853,7 @@ class PDFConfidenceExtractor:
 
         return DocumentExtractionResult(
             filename=path.name,
-            extraction_engine=engine_type,
+            extraction_engine="hybrid_extractor",
             pages=pages_result,
             low_confidence_threshold=confidence_threshold,
         )
@@ -798,18 +888,6 @@ def validate_against_schema(output_dict: Dict[str, Any], schema_path: Optional[P
         return True, None
     except Exception as ex:
         return False, str(ex)
-
-
-def _is_int(value: Any) -> bool:
-    return isinstance(value, int) and not isinstance(value, bool)
-
-
-def _is_finite_number(value: Any) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
-
-
-def _is_unit_float(value: Any) -> bool:
-    return _is_finite_number(value) and 0.0 <= value <= 1.0
 
 
 def _check_object_keys(obj: Any, required: frozenset[str], allowed: frozenset[str], label: str) -> Optional[str]:
@@ -1017,16 +1095,12 @@ def generate_html_dashboard(
     extraction results for interactive viewing in any web browser or agent harness.
     """
     ui_dir = Path(__file__).resolve().parent.parent / "ui"
-    index_html_path = ui_dir / "index.html"
-    styles_path = ui_dir / "styles.css"
-    app_js_path = ui_dir / "app.js"
-
-    if not index_html_path.exists() or not styles_path.exists() or not app_js_path.exists():
-        raise FileNotFoundError(f"UI template files missing in {ui_dir}")
-
-    css_content = styles_path.read_text(encoding="utf-8")
-    js_content = app_js_path.read_text(encoding="utf-8")
-    html_content = index_html_path.read_text(encoding="utf-8")
+    try:
+        css_content = (ui_dir / "styles.css").read_text(encoding="utf-8")
+        js_content = (ui_dir / "app.js").read_text(encoding="utf-8")
+        html_content = (ui_dir / "index.html").read_text(encoding="utf-8")
+    except FileNotFoundError as ex:
+        raise FileNotFoundError(f"UI template files missing in {ui_dir}") from ex
 
     json_payload = _serialized_payload if _serialized_payload is not None else _serialize_js_json(extraction_dict)
     start_idx = js_content.find(_DATA_PAYLOAD_START)
@@ -1149,10 +1223,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main() -> int:
-    parser = build_arg_parser()
-    args = parser.parse_args()
-
+def _validate_cli_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> Tuple[float, int]:
     if not args.input.strip():
         parser.error("--input must not be empty")
     try:
@@ -1173,6 +1244,37 @@ def main() -> int:
             parser.error(f"{flag} must not be empty")
     if args.llm_auto_apply and not args.llm_correct:
         parser.error("--llm-auto-apply requires --llm-correct")
+    return threshold, dpi
+
+
+def _run_llm_correction(
+    output_dict: Dict[str, Any],
+    args: argparse.Namespace,
+    threshold: float,
+) -> Dict[str, Any]:
+    try:
+        from .llm_correction import GeminiWordCorrector
+    except ImportError:
+        from llm_correction import GeminiWordCorrector
+
+    corrector = GeminiWordCorrector(
+        api_key=args.gemini_api_key,
+        model=args.llm_model,
+        mock_mode=args.mock_llm,
+        thinking_budget=args.thinking_budget,
+        preprocess_patches=not args.no_preprocess_patches,
+    )
+    logger.info("Executing agentic LLM word correction with model: %s...", corrector.model)
+    suggestions = corrector.correct_low_confidence_tokens(output_dict, threshold=threshold)
+    logger.info("Agentic LLM generated %d word suggestions/approvals.", len(suggestions))
+    return corrector.apply_suggestions(output_dict, suggestions, auto_apply_all=args.llm_auto_apply)
+
+
+def main() -> int:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
+    parser = build_arg_parser()
+    args = parser.parse_args()
+    threshold, dpi = _validate_cli_args(parser, args)
 
     try:
         extractor = PDFConfidenceExtractor(
@@ -1193,21 +1295,7 @@ def main() -> int:
 
     if args.llm_correct:
         try:
-            try:
-                from .llm_correction import GeminiWordCorrector
-            except ImportError:
-                from llm_correction import GeminiWordCorrector
-            corrector = GeminiWordCorrector(
-                api_key=args.gemini_api_key,
-                model=args.llm_model,
-                mock_mode=args.mock_llm,
-                thinking_budget=args.thinking_budget,
-                preprocess_patches=not args.no_preprocess_patches,
-            )
-            logger.info("Executing agentic LLM word correction with model: %s...", corrector.model)
-            suggestions = corrector.correct_low_confidence_tokens(output_dict, threshold=threshold)
-            logger.info("Agentic LLM generated %d word suggestions/approvals.", len(suggestions))
-            output_dict = corrector.apply_suggestions(output_dict, suggestions, auto_apply_all=args.llm_auto_apply)
+            output_dict = _run_llm_correction(output_dict, args, threshold)
         except Exception as ex:
             logger.error("LLM correction failed: %s", ex)
             return 1
@@ -1221,7 +1309,13 @@ def main() -> int:
 
     needs_json_str = args.output is not None or args.html_output is None or args.sync_ui
     json_str = (
-        json.dumps(output_dict, indent=None if args.compact else 2, ensure_ascii=False, allow_nan=False)
+        json.dumps(
+            output_dict,
+            indent=None if args.compact else 2,
+            separators=(",", ":") if args.compact else None,
+            ensure_ascii=False,
+            allow_nan=False,
+        )
         if needs_json_str
         else ""
     )
@@ -1236,7 +1330,7 @@ def main() -> int:
 
     safe_js_payload: Optional[str] = None
     if args.html_output is not None or args.sync_ui:
-        safe_js_payload = _serialize_js_json(output_dict)
+        safe_js_payload = _escape_js_json(json_str) if (args.compact and needs_json_str) else _serialize_js_json(output_dict)
 
     if args.html_output is not None:
         dashboard_dest = Path(args.html_output).resolve()

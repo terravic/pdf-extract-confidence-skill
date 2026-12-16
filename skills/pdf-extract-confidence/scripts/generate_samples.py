@@ -16,6 +16,7 @@ import sys
 
 from PIL import Image, ImageDraw
 from reportlab.lib import colors
+from reportlab.lib.enums import TA_CENTER
 from reportlab.lib.pagesizes import letter
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import inch
@@ -123,14 +124,14 @@ def create_scanned_receipt(output_path: Path) -> Path:
         fontName="Courier-Bold",
         fontSize=11,
         leading=14,
-        alignment=1
+        alignment=TA_CENTER,
     )
     receipt_center = ParagraphStyle(
         "ReceiptCenter",
         parent=receipt_style,
         fontSize=8,
         leading=10.5,
-        alignment=1
+        alignment=TA_CENTER,
     )
 
     doc = SimpleDocTemplate(
@@ -174,16 +175,14 @@ def create_scanned_receipt(output_path: Path) -> Path:
 
 def create_mixed_report(output_path: Path) -> Path:
     """Generate a multi-page hybrid report combining digital text and scanned verification stamp."""
-    # Create stamp image
-    stamp_img = Image.new("RGBA", (220, 70), (255, 255, 255, 0))
-    draw = ImageDraw.Draw(stamp_img)
-    draw.rectangle([(2, 2), (216, 66)], outline=(180, 40, 40, 255), width=3)
-    draw.text((15, 12), "COMPLIANCE VERIFIED", fill=(180, 40, 40, 255))
-    draw.text((15, 34), "AUDIT ID: SYNTH-2026-9A", fill=(180, 40, 40, 255))
-    stamp_img = stamp_img.rotate(3.5, resample=Image.Resampling.BICUBIC, expand=True)
-
     stamp_buf = io.BytesIO()
-    stamp_img.save(stamp_buf, format="PNG")
+    with Image.new("RGBA", (220, 70), (255, 255, 255, 0)) as base_stamp:
+        draw = ImageDraw.Draw(base_stamp)
+        draw.rectangle([(2, 2), (216, 66)], outline=(180, 40, 40, 255), width=3)
+        draw.text((15, 12), "COMPLIANCE VERIFIED", fill=(180, 40, 40, 255))
+        draw.text((15, 34), "AUDIT ID: SYNTH-2026-9A", fill=(180, 40, 40, 255))
+        with base_stamp.rotate(3.5, resample=Image.Resampling.BICUBIC, expand=True) as rotated_stamp:
+            rotated_stamp.save(stamp_buf, format="PNG")
     stamp_buf.seek(0)
 
     doc = SimpleDocTemplate(
@@ -262,67 +261,67 @@ def _draw_comb_field(
     chars: list[str],
     char_x_start: int,
 ) -> None:
-    box_bot = box_top + 50
-    draw.text((60, label_y), label, fill=(50, 50, 50))
-    draw.rectangle([(60, box_top), (460, box_bot)], outline=(40, 40, 40), width=2)
-    for x in range(110, 460, 50):
-        draw.line([(x, box_top), (x, box_top + 14)], fill=(40, 40, 40), width=2)
-        draw.line([(x, box_bot - 14), (x, box_bot)], fill=(40, 40, 40), width=2)
+    box_left = 60
+    box_right = 460
+    cell_width = 50
+    box_height = 50
+    tick_height = 14
+    box_bot = box_top + box_height
+
+    draw.text((box_left, label_y), label, fill=(50, 50, 50))
+    draw.rectangle([(box_left, box_top), (box_right, box_bot)], outline=(40, 40, 40), width=2)
+    for x in range(box_left + cell_width, box_right, cell_width):
+        draw.line([(x, box_top), (x, box_top + tick_height)], fill=(40, 40, 40), width=2)
+        draw.line([(x, box_bot - tick_height), (x, box_bot)], fill=(40, 40, 40), width=2)
     for idx, char in enumerate(chars):
-        draw.text((char_x_start + idx * 50, box_top + 10), char, fill=(15, 25, 75))
+        draw.text((char_x_start + idx * cell_width, box_top + 10), char, fill=(15, 25, 75))
 
 
 def create_handwritten_form(output_path: Path) -> Path:
     """Generate a realistic scanned intake form with comb boxes, tick marks, and baseline rules."""
-    img = Image.new("RGB", (600, 800), (252, 252, 250))
-    draw = ImageDraw.Draw(img)
+    with Image.new("RGB", (600, 800), (252, 252, 250)) as img:
+        draw = ImageDraw.Draw(img)
 
-    # Outer form bounding box
-    draw.rectangle([(40, 40), (560, 760)], outline=(40, 40, 40), width=2)
-    draw.text((60, 60), "PATIENT INTAKE FORM (SYNTHETIC)", fill=(20, 20, 20))
-    draw.text((60, 85), "Document ID: MED-2026-FORM-08 | Classification: Synthetic", fill=(80, 80, 80))
+        # Outer form bounding box
+        draw.rectangle([(40, 40), (560, 760)], outline=(40, 40, 40), width=2)
+        draw.text((60, 60), "PATIENT INTAKE FORM (SYNTHETIC)", fill=(20, 20, 20))
+        draw.text((60, 85), "Document ID: MED-2026-FORM-08 | Classification: Synthetic", fill=(80, 80, 80))
 
-    _draw_comb_field(draw, "PATIENT LAST NAME:", 125, 145, ["S", "M", "I", "T", "H"], 75)
-    _draw_comb_field(draw, "ACCOUNT / RECORD ID:", 220, 240, ["1", "0", "4", "2", "6"], 78)
+        _draw_comb_field(draw, "PATIENT LAST NAME:", 125, 145, ["S", "M", "I", "T", "H"], 75)
+        _draw_comb_field(draw, "ACCOUNT / RECORD ID:", 220, 240, ["1", "0", "4", "2", "6"], 78)
 
-    # Baseline ruled lines for reported symptoms
-    draw.text((60, 320), "REPORTED SYMPTOMS (WRITE ON LINE):", fill=(50, 50, 50))
-    draw.line([(60, 370), (540, 370)], fill=(100, 100, 100), width=1)
-    draw.text((65, 350), "Persistent fever and seasonal allergy symptoms", fill=(15, 25, 75))
+        # Baseline ruled lines for reported symptoms
+        draw.text((60, 320), "REPORTED SYMPTOMS (WRITE ON LINE):", fill=(50, 50, 50))
+        draw.line([(60, 370), (540, 370)], fill=(100, 100, 100), width=1)
+        draw.text((65, 350), "Persistent fever and seasonal allergy symptoms", fill=(15, 25, 75))
 
-    draw.line([(60, 420), (540, 420)], fill=(100, 100, 100), width=1)
-    draw.text((65, 400), "Referred to clinic by Dr. Liebengood", fill=(15, 25, 75))
+        draw.line([(60, 420), (540, 420)], fill=(100, 100, 100), width=1)
+        draw.text((65, 400), "Referred to clinic by Dr. Liebengood", fill=(15, 25, 75))
 
-    # Status / Category box
-    draw.text((60, 460), "TRIAGE STATUS:", fill=(50, 50, 50))
-    draw.rectangle([(60, 480), (320, 520)], outline=(40, 40, 40), width=2)
-    draw.text((75, 492), "CATEGORY: URGENT", fill=(160, 30, 30))
+        # Status / Category box
+        draw.text((60, 460), "TRIAGE STATUS:", fill=(50, 50, 50))
+        draw.rectangle([(60, 480), (320, 520)], outline=(40, 40, 40), width=2)
+        draw.text((75, 492), "CATEGORY: URGENT", fill=(160, 30, 30))
 
-    img.save(str(output_path), "PDF", resolution=150.0)
+        img.save(str(output_path), "PDF", resolution=150.0)
     return output_path
 
 
 def main() -> int:
-    output_dir = Path(__file__).resolve().parent.parent.parent.parent / "samples"
+    output_dir = Path(__file__).resolve().parents[3] / "samples"
     output_dir.mkdir(parents=True, exist_ok=True)
 
     print(f"Generating synthetic PDF samples in: {output_dir}")
-
-    invoice_path = output_dir / "sample_digital_invoice.pdf"
-    create_digital_invoice(invoice_path)
-    print(f"Created: {invoice_path.name}")
-
-    receipt_path = output_dir / "sample_scanned_receipt.pdf"
-    create_scanned_receipt(receipt_path)
-    print(f"Created: {receipt_path.name}")
-
-    mixed_path = output_dir / "sample_mixed_report.pdf"
-    create_mixed_report(mixed_path)
-    print(f"Created: {mixed_path.name}")
-
-    form_path = output_dir / "sample_handwritten_form.pdf"
-    create_handwritten_form(form_path)
-    print(f"Created: {form_path.name}")
+    sample_builders = (
+        ("sample_digital_invoice.pdf", create_digital_invoice),
+        ("sample_scanned_receipt.pdf", create_scanned_receipt),
+        ("sample_mixed_report.pdf", create_mixed_report),
+        ("sample_handwritten_form.pdf", create_handwritten_form),
+    )
+    for filename, builder in sample_builders:
+        target_path = output_dir / filename
+        builder(target_path)
+        print(f"Created: {target_path.name}")
 
     print("All synthetic sample PDFs generated successfully.")
     return 0

@@ -22,7 +22,7 @@ SCRIPTS_DIR = Path(__file__).resolve().parent.parent / "skills" / "pdf-extract-c
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
-from extract_pdf import PDFConfidenceExtractor, validate_against_schema
+from extract_pdf import validate_against_schema
 from llm_correction import GeminiWordCorrector, FormPatchPreprocessor, _extract_json_array
 from PIL import Image, ImageDraw
 

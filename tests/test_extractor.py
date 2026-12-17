@@ -657,6 +657,141 @@ Promise.resolve(elements.copyJsonTabBtn.dispatch('click')).then(() => {
         ok, err = validate_against_schema(exported_after)
         self.assertTrue(ok, f"UI-exported JSON failed schema validation: {err}")
 
+    def test_ui_multipage_undo_and_gemini_prose_json_parsing(self):
+        app_js = UI_DIR / "app.js"
+        if not shutil.which("node"):
+            self.skipTest("node binary not available")
+
+        node_harness = r"""
+const fs = require('fs');
+const vm = require('vm');
+const src = fs.readFileSync(process.argv[1], 'utf8');
+
+const elements = {};
+function makeEl(id) {
+  const classes = new Set();
+  const attrs = {};
+  let _innerHTML = '';
+  return {
+    id, value: '', textContent: '', style: {}, disabled: false, checked: false,
+    className: '', clientWidth: 800, clientHeight: 600, children: [],
+    get innerHTML() { return _innerHTML; },
+    set innerHTML(v) { _innerHTML = String(v); if (_innerHTML === '') this.children = []; },
+    classList: {
+      toggle(c, f) { f === undefined ? (classes.has(c) ? classes.delete(c) : classes.add(c)) : (f ? classes.add(c) : classes.delete(c)); },
+      add(c) { classes.add(c); }, remove(c) { classes.delete(c); }, contains(c) { return classes.has(c); }
+    },
+    addEventListener(ev, fn) { ((this._ev ||= {})[ev] ||= []).push(fn); },
+    dispatch(ev, eventObj = {}) { let last; for (const fn of (this._ev?.[ev] || [])) last = fn(eventObj); return last; },
+    querySelector() { return null; },
+    appendChild(child) { this.children.push(child); },
+    removeChild() {},
+    setAttribute(k, v) { attrs[k] = String(v); },
+    getAttribute(k) { return k in attrs ? attrs[k] : ''; },
+    select() {},
+    getContext() { return { clearRect() {}, drawImage() {}, fillRect() {}, strokeRect() {}, fillText() {} }; },
+    click() {},
+  };
+}
+
+let fetchReplies = [];
+const ctx = {
+  console, setTimeout, clearTimeout, requestAnimationFrame: () => {}, URL, URLSearchParams,
+  Image: class { constructor() { this.complete = false; this.naturalWidth = 0; } },
+  Blob: class {},
+  navigator: {},
+  matchMedia: () => ({ matches: false, addEventListener() {} }),
+  fetch: async () => ({
+    ok: true,
+    json: async () => ({
+      candidates: [{ content: { parts: [{ text: fetchReplies.shift() }] } }]
+    })
+  }),
+  document: {
+    readyState: 'complete',
+    documentElement: { setAttribute() {}, getAttribute() { return ''; } },
+    body: { setAttribute() {}, getAttribute() { return ''; }, appendChild() {}, removeChild() {} },
+    activeElement: null,
+    getElementById(id) { return (elements[id] ||= makeEl(id)); },
+    querySelectorAll() { return []; },
+    createElement(tag) { return makeEl(tag); },
+    createTextNode(t) { return { textContent: t }; },
+    addEventListener() {},
+    execCommand() { return true; },
+  },
+  window: null,
+};
+ctx.window = ctx;
+ctx.location = { origin: 'https://example.test', protocol: 'https:', href: 'https://example.test/ui/index.html', search: '' };
+ctx.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
+ctx.sessionStorage = { getItem: () => null, setItem() {}, removeItem() {} };
+ctx.addEventListener = () => {};
+
+ctx.__LATEST_EXTRACTION_DATA__ = {
+  metadata: { filename: 'multi.pdf', total_pages: 2, extraction_engine: 'hybrid_extractor', timestamp_utc: '2026-01-01T00:00:00Z', total_words: 2, mean_confidence: 0.7, min_confidence: 0.7, low_confidence_count: 2, low_confidence_threshold: 0.85 },
+  full_text: 'T0tal\n\nSECRFT',
+  pages: [
+    { page_number: 1, page_type: 'ocr', width: 612, height: 792, word_count: 1, mean_confidence: 0.7, text: 'T0tal',
+      words: [{ word: 'T0tal', confidence: 0.7, source: 'ocr', bbox: { x0: 1, top: 1, x1: 40, bottom: 10 } }] },
+    { page_number: 2, page_type: 'ocr', width: 612, height: 792, word_count: 1, mean_confidence: 0.7, text: 'SECRFT',
+      words: [{ word: 'SECRFT', confidence: 0.7, source: 'ocr', bbox: { x0: 1, top: 1, x1: 40, bottom: 10 } }] },
+  ],
+  low_confidence_words: [],
+  llm_suggestions: [
+    { page: 1, word_index: 0, original_word: 'T0tal', suggested_word: 'Total', action: 'correct', reason: 'fix p1', confidence: 0.7 },
+    { page: 2, word_index: 0, original_word: 'SECRFT', suggested_word: 'SECRET', action: 'correct', reason: 'fix p2', confidence: 0.7 },
+  ]
+};
+
+vm.runInNewContext(src, ctx);
+
+// 1. Multi-page Undo isolation: editing page 1 then page 2 then undoing twice must not corrupt page 2
+elements.aiReviewTableBody.dispatch('click', { target: { closest: () => ({ getAttribute: k => k === 'data-ai-action' ? 'apply' : '0' }) } });
+elements.aiReviewTableBody.dispatch('click', { target: { closest: () => ({ getAttribute: k => k === 'data-ai-action' ? 'apply' : '0' }) } });
+elements.undoBtn.dispatch('click');
+const afterUndo1 = JSON.parse(elements.jsonTabCodeDisplay.textContent);
+if (afterUndo1.pages[0].words[0].word !== 'Total' || afterUndo1.pages[1].words[0].word !== 'SECRFT') {
+  throw new Error('Undo #1 corrupted state: ' + JSON.stringify([afterUndo1.pages[0].words[0].word, afterUndo1.pages[1].words[0].word]));
+}
+elements.undoBtn.dispatch('click');
+const afterUndo2 = JSON.parse(elements.jsonTabCodeDisplay.textContent);
+if (afterUndo2.pages[0].words[0].word !== 'T0tal' || afterUndo2.pages[1].words[0].word !== 'SECRFT' || afterUndo2.pages[1].text !== 'SECRFT') {
+  throw new Error('Undo #2 corrupted page 2 snapshot: ' + JSON.stringify([afterUndo2.pages[0].words[0].word, afterUndo2.pages[1].words[0].word, afterUndo2.pages[1].text]));
+}
+
+// 2. Live Gemini API prose + JSON array (batch) and prose + nested-array object (single word)
+elements.geminiApiKeyInput.value = 'fake-live-key';
+elements.btnSaveGeminiSettings.dispatch('click');
+
+fetchReplies = [
+  '[Note] Draft: [{"note": "prelim"}]\nFinal answer:\n[{"index": 0, "original_word": "T0tal", "action": "correct", "suggested_word": "Total", "reason": "0->o"}, {"index": 1, "original_word": "SECRFT", "action": "correct", "suggested_word": "SECRET", "reason": "F->E"}]\nDone.',
+  'Visual check:\n{"action": "correct", "suggested_word": "Total", "form_artifacts_detected": ["comb_tick"], "reason": "Digit 0 is letter o"}\nEnd.'
+];
+
+(async () => {
+  await elements.btnAutoCorrectGemini.dispatch('click');
+  const rowsHtml = elements.aiReviewTableBody.children.map(r => r.innerHTML).join('\n');
+  if (!rowsHtml.includes('Total') || !rowsHtml.includes('SECRET') || rowsHtml.includes('Approve As-Is')) {
+    throw new Error('Batch Gemini prose-wrapped JSON array was not parsed properly: ' + rowsHtml);
+  }
+
+  // Select word 0 on page 1 and run single-word AI Suggest
+  elements.tokenFlowContainer.dispatch('click', { target: { closest: () => ({ getAttribute: () => '0' }) } });
+  await elements.btnAiSuggest.dispatch('click');
+  if (elements.inspAiSuggestedWord.textContent !== 'Total' || elements.inspAiActionBadge.textContent !== 'Suggest Fix') {
+    throw new Error('Single-word Gemini prose-wrapped JSON object with nested array failed: ' + elements.inspAiSuggestedWord.textContent + ' / ' + elements.inspAiActionBadge.textContent);
+  }
+})().catch(err => {
+  console.error(err);
+  process.exit(1);
+});
+"""
+        run = subprocess.run(
+            ["node", "-e", node_harness, str(app_js)],
+            capture_output=True, text=True, encoding="utf-8",
+        )
+        self.assertEqual(run.returncode, 0, f"UI undo/JSON parsing regression failed:\nSTDOUT:{run.stdout}\nSTDERR:{run.stderr}")
+
     def test_html_dashboard_escapes_script_xss_payload(self):
         payload_word = "</script><script>alert(1)</script>&\"'\u2028\u2029"
         box = WordBox(1, 1, 20, 12)

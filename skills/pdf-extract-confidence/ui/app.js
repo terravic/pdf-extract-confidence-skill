@@ -890,7 +890,7 @@
     const newText = dom.inspEditInput.value.trim();
     if (!newText) return;
 
-    pushHistorySnapshot(sel.pageNum);
+    pushHistorySnapshot();
     sel.word.word = newText;
     sel.word.confidence = 1.0;
     sel.word.human_corrected = true;
@@ -903,7 +903,7 @@
     const sel = getSelectedWord();
     if (!sel) return;
 
-    pushHistorySnapshot(sel.pageNum);
+    pushHistorySnapshot();
     sel.word.confidence = 1.0;
     sel.word.human_corrected = true;
 
@@ -919,17 +919,14 @@
     return page.words.slice(start, end).map(w => w.word).join(" ");
   }
 
-  // Clone mutable document fields while sharing immutable page.image_data, w.bbox, and untouched pages' words
-  function cloneExtractionStateForUndo(data, dirtyPageNum = null) {
+  // Clone mutable document fields while sharing immutable page.image_data and w.bbox references
+  function cloneExtractionStateForUndo(data) {
     const copy = {
       metadata: Object.assign({}, data.metadata),
       full_text: data.full_text,
-      pages: data.pages.map((p, idx) => {
-        const shouldCloneWords = dirtyPageNum === null || (idx + 1) === dirtyPageNum;
-        return Object.assign({}, p, {
-          words: shouldCloneWords ? p.words.map(w => Object.assign({}, w)) : p.words
-        });
-      }),
+      pages: data.pages.map(p => Object.assign({}, p, {
+        words: p.words.map(w => Object.assign({}, w))
+      })),
       low_confidence_words: (data.low_confidence_words || []).map(item => Object.assign({}, item))
     };
     if (data.llm_suggestions) {
@@ -938,8 +935,8 @@
     return copy;
   }
 
-  function pushHistorySnapshot(dirtyPageNum = null) {
-    state.historyStack.push(cloneExtractionStateForUndo(state.data, dirtyPageNum));
+  function pushHistorySnapshot() {
+    state.historyStack.push(cloneExtractionStateForUndo(state.data));
     if (state.historyStack.length > MAX_UNDO_HISTORY) state.historyStack.shift();
     updateUndoButton();
   }
@@ -988,31 +985,48 @@
     return -1;
   }
 
+  function isValidParsedJsonPayload(parsed, expectArray) {
+    if (expectArray) {
+      return Array.isArray(parsed) && parsed.every(item => item && typeof item === "object" && !Array.isArray(item));
+    }
+    if (Array.isArray(parsed)) {
+      return parsed.length > 0 && parsed.every(item => item && typeof item === "object" && !Array.isArray(item));
+    }
+    return Boolean(parsed && typeof parsed === "object");
+  }
+
   // Extract balanced JSON array or object from model text without greedy regex breakage
-  function extractJsonFromModelText(rawText) {
+  function extractJsonFromModelText(rawText, { expectArray = false } = {}) {
     let cleanText = String(rawText || "").trim();
     if (cleanText.startsWith("```")) {
       cleanText = cleanText.replace(/^```(?:json)?\s*/, "").replace(/\s*```$/, "").trim();
     }
     try {
-      return JSON.parse(cleanText);
+      const direct = JSON.parse(cleanText);
+      if (isValidParsedJsonPayload(direct, expectArray)) return direct;
     } catch (e) {}
 
-    // Scan from the last opening '[' or '{' backward to find valid trailing JSON payload
-    for (let i = cleanText.length - 1; i >= 0; i--) {
+    // Scan forward so outer arrays/objects are matched intact rather than inner nested items
+    let lastValid = null;
+    for (let i = 0; i < cleanText.length; i++) {
       const ch = cleanText[i];
-      if (ch !== "[" && ch !== "{") continue;
+      if (expectArray ? ch !== "[" : (ch !== "[" && ch !== "{")) continue;
       const endIdx = findMatchingBracketEnd(cleanText, i);
       if (endIdx === -1) continue;
       try {
-        return JSON.parse(cleanText.slice(i, endIdx + 1));
+        const candidate = JSON.parse(cleanText.slice(i, endIdx + 1));
+        if (isValidParsedJsonPayload(candidate, expectArray)) {
+          lastValid = candidate;
+          i = endIdx;
+        }
       } catch (err) {}
     }
+    if (lastValid !== null) return lastValid;
     throw new Error("Gemini response did not contain valid JSON");
   }
 
   // Gemini Multimodal REST API Caller
-  async function callGeminiApi(parts) {
+  async function callGeminiApi(parts, { expectArray = false } = {}) {
     const encodedModel = encodeURIComponent(state.geminiModel);
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodedModel}:generateContent`;
     const payload = {
@@ -1056,7 +1070,7 @@
       ? nonThoughtParts[nonThoughtParts.length - 1].text
       : (contentParts[contentParts.length - 1]?.text || "[]");
 
-    return extractJsonFromModelText(rawText);
+    return extractJsonFromModelText(rawText, { expectArray });
   }
 
   let scratchCropCanvas = null;
@@ -1409,7 +1423,7 @@ Return a single JSON object:
 
     try {
       const rawResults = useLiveApi
-        ? await callGeminiApi(buildBatchCorrectionParts(list))
+        ? await callGeminiApi(buildBatchCorrectionParts(list), { expectArray: true })
         : list.map(item => Object.assign({ index: item.index, original_word: item.original_word }, applyHeuristicOcrFix(item.original_word, item.surrounding_context)));
 
       if (state.docLoadId !== runDocId) return;
@@ -1446,7 +1460,7 @@ Return a single JSON object:
 
     try {
       const raw = state.geminiApiKey
-        ? await callGeminiApi(buildSingleWordCorrectionParts(w, pageNum, ctx))
+        ? await callGeminiApi(buildSingleWordCorrectionParts(w, pageNum, ctx), { expectArray: false })
         : applyHeuristicOcrFix(w.word, ctx);
       const normalized = normalizeAiResult(Array.isArray(raw) ? raw[0] : raw, w.word, "Audited by Gemini.");
       state.activeSingleAiSuggestion = Object.assign({ pageNum, wordIndex }, normalized);
@@ -1495,7 +1509,7 @@ Return a single JSON object:
     const page = state.data.pages[pageNum - 1];
     if (!page || !page.words[wordIndex]) return;
 
-    pushHistorySnapshot(pageNum);
+    pushHistorySnapshot();
     const w = applySuggestionToWord(pageNum, wordIndex, state.activeSingleAiSuggestion);
     state.data.metadata.llm_model = state.geminiModel;
     refreshWorkspace({ rebuildText: true, dirtyPageNum: pageNum });
@@ -1507,7 +1521,7 @@ Return a single JSON object:
     const s = state.aiSuggestions[idx];
     if (!s) return;
 
-    pushHistorySnapshot(s.page);
+    pushHistorySnapshot();
     const updated = applySuggestionToWord(s.page, getSuggestionWordIndex(s), s);
     if (updated) {
       state.data.metadata.llm_model = state.geminiModel;

@@ -153,7 +153,7 @@
         <label for="thresholdSlider" class="control-label">Cutoff Threshold:</label>
         <div class="threshold-input-wrapper">
           <input type="range" id="thresholdSlider" class="range-input" min="0.00" max="1.00" step="0.01" value="0.85">
-          <input type="number" id="thresholdNumberInput" class="threshold-number-field" min="0.00" max="1.00" step="0.01" value="0.85">
+          <input type="number" id="thresholdNumberInput" class="threshold-number-field" min="0.00" max="1.00" step="0.01" value="0.85" aria-label="Cutoff threshold value">
           <span class="threshold-pct-badge" id="thresholdBadge">85%</span>
         </div>
       </div>
@@ -172,7 +172,7 @@
 
     <!-- Search Box -->
     <div class="search-box">
-      <input type="text" id="searchWordsInput" class="search-input" placeholder="Search words in document...">
+      <input type="text" id="searchWordsInput" class="search-input" placeholder="Search words in document..." aria-label="Search words in document">
     </div>
   </section>
 
@@ -184,9 +184,9 @@
       <div class="pane-topbar">
         <span class="pane-heading">PDF File View &amp; Bounding Boxes</span>
         <div class="zoom-controls">
-          <button class="btn btn-sm btn-icon" id="zoomOutBtn" title="Zoom Out">-</button>
+          <button class="btn btn-sm btn-icon" id="zoomOutBtn" title="Zoom Out" aria-label="Zoom Out">-</button>
           <span class="zoom-label" id="zoomLabel">100%</span>
-          <button class="btn btn-sm btn-icon" id="zoomInBtn" title="Zoom In">+</button>
+          <button class="btn btn-sm btn-icon" id="zoomInBtn" title="Zoom In" aria-label="Zoom In">+</button>
           <button class="btn btn-sm" id="btnFitWidth" title="Fit to Pane Width">Fit Width</button>
           <button class="btn btn-sm" id="btnFitPage" title="Fit Entire Page in View">Fit Page</button>
           <button class="btn btn-sm" id="zoomResetBtn" title="Reset Zoom to 100%">100%</button>
@@ -211,11 +211,11 @@
 
     <!-- Right Column: Inspector, Full Text, JSON Output & Audit Station -->
     <section class="side-pane">
-      <nav class="tab-bar">
-        <button class="tab-item active" data-tab="tabDocumentText">Document Text</button>
-        <button class="tab-item" data-tab="tabFullText">Full Plain Text</button>
-        <button class="tab-item" data-tab="tabJsonOutput">JSON Output</button>
-        <button class="tab-item" data-tab="tabAuditQueue">Audit &amp; LLM Queue (<span id="auditTabBadge">0</span>)</button>
+      <nav class="tab-bar" role="tablist" aria-label="Document views">
+        <button class="tab-item active" role="tab" aria-selected="true" data-tab="tabDocumentText">Document Text</button>
+        <button class="tab-item" role="tab" aria-selected="false" data-tab="tabFullText">Full Plain Text</button>
+        <button class="tab-item" role="tab" aria-selected="false" data-tab="tabJsonOutput">JSON Output</button>
+        <button class="tab-item" role="tab" aria-selected="false" data-tab="tabAuditQueue">Audit &amp; LLM Queue (<span id="auditTabBadge">0</span>)</button>
       </nav>
 
       <!-- Tab 1: Text View and Inspector -->
@@ -271,7 +271,7 @@
 
           <!-- HITL Edit Actions -->
           <div class="hitl-edit-row">
-            <input type="text" id="inspEditInput" class="hitl-input" placeholder="Type manual correction...">
+            <input type="text" id="inspEditInput" class="hitl-input" placeholder="Type manual correction..." aria-label="Manual word correction">
             <button class="btn btn-primary btn-sm" id="applyCorrectionBtn">Apply</button>
             <button class="btn btn-sm" id="approveBtn">Approve</button>
             <button class="btn btn-ai-sm" id="btnAiSuggest" title="Ask Gemini to inspect and suggest correction for this word">
@@ -420,10 +420,10 @@
   </main>
 
   <!-- Gemini Settings & API Configuration Modal -->
-  <div class="modal-overlay" id="geminiSettingsModal">
+  <div class="modal-overlay" id="geminiSettingsModal" role="dialog" aria-modal="true" aria-labelledby="geminiSettingsTitle">
     <div class="modal-dialog" style="max-width: 540px;">
       <div class="modal-header-bar">
-        <span style="font-weight: 700; font-size: 14px;">Gemini LLM Word Correction Settings</span>
+        <span id="geminiSettingsTitle" style="font-weight: 700; font-size: 14px;">Gemini LLM Word Correction Settings</span>
         <button class="btn btn-sm" id="closeSettingsModalBtn">Close</button>
       </div>
       <div class="modal-content-area">
@@ -491,10 +491,10 @@
   </div>
 
   <!-- Structured JSON Modal -->
-  <div class="modal-overlay" id="jsonModal">
+  <div class="modal-overlay" id="jsonModal" role="dialog" aria-modal="true" aria-labelledby="jsonModalTitle">
     <div class="modal-dialog">
       <div class="modal-header-bar">
-        <span style="font-weight: 700; font-size: 14px;">Structured JSON Output</span>
+        <span id="jsonModalTitle" style="font-weight: 700; font-size: 14px;">Structured JSON Output</span>
         <button class="btn btn-sm" id="closeModalBtn">Close</button>
       </div>
       <div class="modal-content-area">

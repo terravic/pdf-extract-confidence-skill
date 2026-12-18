@@ -26,7 +26,7 @@ An agent skill and standalone Python tool designed for conversational AI agents,
    - Gemini Auto-Correction and Review Workflows
    - Human-in-the-Loop Word Editor
    - Audit Queue Review
-   - Light and Dark Theme Toggle
+   - Light, Dark, and System Theme Selector
    - Generating Standalone Dashboard Bundles
 7. Non-Technical User Guide: Using the Skill in an Agent Harness
    - Overview for Non-Technical Users
@@ -627,7 +627,7 @@ The output JSON contains four top-level sections:
           },
           "llm_corrected": true,
           "original_word": "INV-2O26",
-          "correction_source": "gemini_llm",
+          "correction_source": "gemini-3.8-flash",
           "correction_reason": "OCR letter 'O' corrected to digit '0' in invoice code"
         }
       ]

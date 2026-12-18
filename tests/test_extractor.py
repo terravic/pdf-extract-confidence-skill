@@ -42,7 +42,11 @@ GEN_SCRIPT = SCRIPTS_DIR / "generate_samples.py"
 
 def _clean_env(extra: dict | None = None) -> dict:
     env = dict(os.environ)
-    for var in ("TESSERACT_CMD", "GEMINI_API_KEY", "GOOGLE_API_KEY", "GEMINI_MODEL", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"):
+    for var in (
+        "TESSERACT_CMD", "GEMINI_API_KEY", "GOOGLE_API_KEY", "GEMINI_MODEL",
+        "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY",
+        "http_proxy", "https_proxy", "all_proxy", "no_proxy",
+    ):
         env.pop(var, None)
     env["PYTHONUTF8"] = "1"
     if extra:
@@ -995,6 +999,202 @@ fetchReplies = [
         self.assertIn("numpy>=", reqs_text)
         self.assertIn('"skills.pdf_extract_confidence.scripts" = "skills/pdf-extract-confidence/scripts"', pyproject_text)
         self.assertTrue((REPO_ROOT / "skills/pdf-extract-confidence/scripts/extract_pdf.py").is_file())
+
+    def test_p1_p2_boundary_mode_nan_schema_str_and_tesseract_malformed_row(self):
+        from PIL import Image
+
+        extractor = PDFConfidenceExtractor()
+        pdf_path = SAMPLES_DIR / "sample_digital_invoice.pdf"
+
+        # Invalid extraction mode must fail closed in Python API just like CLI
+        for bad_mode in ("", "invalid", "AUTO", "hybrid"):
+            with self.assertRaises(ValueError):
+                extractor.extract(pdf_path, mode=bad_mode)
+
+        # NaN confidence must not silently promote to 1.0
+        with self.assertRaises(ValueError):
+            WordConfidenceItem("Bad", float("nan"), "ocr", WordBox(0, 0, 10, 10))
+
+        # validate_against_schema accepts str path and UTF-8 BOM schema files
+        result_dict = extractor.extract(pdf_path).to_dict()
+        schema_path = REPO_ROOT / "skills" / "pdf-extract-confidence" / "resources" / "schema.json"
+        ok_str, err_str = validate_against_schema(result_dict, str(schema_path))
+        self.assertTrue(ok_str, f"str schema_path failed: {err_str}")
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            bom_schema = Path(tmpdir) / "bom_schema.json"
+            bom_schema.write_bytes(b"\xef\xbb\xbf" + schema_path.read_bytes())
+            ok_bom, err_bom = validate_against_schema(result_dict, bom_schema)
+            self.assertTrue(ok_bom, f"UTF-8 BOM schema failed: {err_bom}")
+
+        # Malformed/NaN TSV rows skipped per-row; Windows PermissionError on temp cleanup does not crash OCR
+        ocr_extractor = PDFConfidenceExtractor(tesseract_cmd="/fake/tesseract")
+        fake_img = Image.new("RGB", (100, 50), (255, 255, 255))
+        tsv_stdout = (
+            "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext\n"
+            "5\t1\t1\t1\t1\t1\t10\t10\t20\t10\tnotanumber\tCorruptRow\n"
+            "5\t1\t1\t1\t1\t2\t10\t10\t20\t10\tnan\tNanRow\n"
+            "5\t1\t1\t1\t1\t3\t10\t10\t20\t10\t88\tValidWord\n"
+        )
+        fake_proc = mock.MagicMock(stdout=tsv_stdout, returncode=0)
+        real_unlink = os.unlink
+        unlinked_paths = []
+
+        def flaky_unlink(p):
+            unlinked_paths.append(p)
+            raise PermissionError("Windows AV lock")
+
+        try:
+            with mock.patch("extract_pdf.subprocess.run", return_value=fake_proc), mock.patch("extract_pdf.os.unlink", side_effect=flaky_unlink):
+                words, text = ocr_extractor._ocr_with_tesseract(fake_img, 612.0, 792.0, 1)
+            self.assertEqual([w.word for w in words], ["ValidWord"])
+            self.assertEqual(text, "ValidWord")
+            self.assertEqual(len(unlinked_paths), 1)
+        finally:
+            fake_img.close()
+            for p in unlinked_paths:
+                if os.path.exists(p):
+                    real_unlink(p)
+
+    def test_ui_p1_p2_uncertain_fail_closed_zero_conf_undo_queue_and_escape(self):
+        app_js = UI_DIR / "app.js"
+        if not shutil.which("node"):
+            self.skipTest("node binary not available")
+
+        node_harness = r"""
+const fs = require('fs');
+const vm = require('vm');
+const src = fs.readFileSync(process.argv[1], 'utf8');
+
+const elements = {};
+const docListeners = {};
+function makeEl(id) {
+  const classes = new Set();
+  const attrs = {};
+  let _innerHTML = '';
+  return {
+    id, value: '', textContent: '', style: {}, disabled: false, checked: false,
+    className: '', clientWidth: 800, clientHeight: 600, children: [],
+    get innerHTML() { return _innerHTML; },
+    set innerHTML(v) { _innerHTML = String(v); if (_innerHTML === '') this.children = []; },
+    classList: {
+      toggle(c, f) { f === undefined ? (classes.has(c) ? classes.delete(c) : classes.add(c)) : (f ? classes.add(c) : classes.delete(c)); },
+      add(c) { classes.add(c); }, remove(c) { classes.delete(c); }, contains(c) { return classes.has(c); }
+    },
+    addEventListener(ev, fn) { ((this._ev ||= {})[ev] ||= []).push(fn); },
+    dispatch(ev, eventObj = {}) { let last; for (const fn of (this._ev?.[ev] || [])) last = fn(eventObj); return last; },
+    querySelector() { return null; },
+    appendChild(child) { this.children.push(child); },
+    removeChild() {},
+    setAttribute(k, v) { attrs[k] = String(v); },
+    getAttribute(k) { return k in attrs ? attrs[k] : ''; },
+    select() {},
+    getContext() { return { clearRect() {}, drawImage() {}, fillRect() {}, strokeRect() {}, fillText() {} }; },
+    click() {},
+  };
+}
+
+let fetchReply = '[{"index": 0, "original_word": "???", "action": "bogus_action", "suggested_word": "GUESS", "reason": "bad action"}]';
+const ctx = {
+  console, setTimeout, clearTimeout, requestAnimationFrame: () => {}, URL, URLSearchParams,
+  Image: class { constructor() { this.complete = false; this.naturalWidth = 0; } },
+  Blob: class {},
+  navigator: {},
+  matchMedia: () => ({ matches: false, addEventListener() {} }),
+  fetch: async () => ({
+    ok: true,
+    json: async () => ({
+      candidates: [{ content: { parts: [{ text: fetchReply }, { text: '   ' }] } }]
+    })
+  }),
+  document: {
+    readyState: 'complete',
+    documentElement: { setAttribute() {}, getAttribute() { return ''; } },
+    body: { setAttribute() {}, getAttribute() { return ''; }, appendChild() {}, removeChild() {} },
+    activeElement: null,
+    getElementById(id) { return (elements[id] ||= makeEl(id)); },
+    querySelectorAll() { return []; },
+    createElement(tag) { return makeEl(tag); },
+    createTextNode(t) { return { textContent: t }; },
+    addEventListener(ev, fn) { (docListeners[ev] ||= []).push(fn); },
+    execCommand() { return true; },
+  },
+  window: null,
+};
+ctx.window = ctx;
+ctx.location = { origin: 'https://example.test', protocol: 'https:', href: 'https://example.test/ui/index.html', search: '' };
+ctx.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
+ctx.sessionStorage = { getItem: () => null, setItem() {}, removeItem() {} };
+ctx.addEventListener = () => {};
+
+ctx.__LATEST_EXTRACTION_DATA__ = {
+  metadata: { filename: 'zero.pdf', total_pages: 1, extraction_engine: 'hybrid_extractor', timestamp_utc: '2026-01-01T00:00:00Z', total_words: 1, mean_confidence: 0.0, min_confidence: 0.0, low_confidence_count: 1, low_confidence_threshold: 0.85 },
+  full_text: '???',
+  pages: [{
+    page_number: 1, page_type: 'ocr', width: 612, height: 792, word_count: 1, mean_confidence: 0.0, text: '???',
+    words: [{ word: '???', confidence: 0.0, source: 'ocr', bbox: { x0: 1, top: 1, x1: 20, bottom: 10 } }]
+  }],
+  low_confidence_words: []
+};
+
+vm.runInNewContext(src, ctx);
+
+(async () => {
+  // 1. Unknown LLM action fails closed to 'uncertain', renders 0% (not 70%), and handles trailing whitespace part
+  elements.geminiApiKeyInput.value = 'fake-key';
+  elements.btnSaveGeminiSettings.dispatch('click');
+  await elements.btnAutoCorrectGemini.dispatch('click');
+  const rowsHtml = elements.aiReviewTableBody.children.map(r => r.innerHTML).join('\n');
+  if (!rowsHtml.includes('>0%<')) throw new Error('Zero confidence rendered wrongly: ' + rowsHtml);
+  if (!rowsHtml.includes('Uncertain') || rowsHtml.includes('Approve As-Is')) {
+    throw new Error('Unknown LLM action did not fail closed to Uncertain: ' + rowsHtml);
+  }
+  if (!elements.aiQueueStatusText.textContent.includes('1 uncertain')) {
+    throw new Error('Banner missing uncertain count: ' + elements.aiQueueStatusText.textContent);
+  }
+
+  // 2. Apply All + Undo must restore staged AI suggestions queue
+  elements.btnApplyAllAiSuggestions.dispatch('click');
+  if (elements.aiReviewTableBody.children.length !== 0) throw new Error('Expected empty AI queue after Apply All');
+  elements.undoBtn.dispatch('click');
+  if (elements.aiReviewTableBody.children.length !== 1) {
+    throw new Error('Undo did not restore staged AI suggestions table: ' + elements.aiReviewTableBody.children.length);
+  }
+
+  // 3. Malformed payload rejected without corrupting state; valid new payload resets inspectorCard
+  elements.tokenFlowContainer.dispatch('click', { target: { closest: () => ({ getAttribute: () => '0' }) } });
+  if (elements.inspectorCard.style.display !== 'block') throw new Error('Inspector card did not open');
+  if (ctx.loadExtractionData({ metadata: [], pages: 'bad' }) !== false) {
+    throw new Error('Malformed payload was not rejected');
+  }
+  if (ctx.loadExtractionData({
+    metadata: { filename: 'empty.pdf', total_pages: 0, extraction_engine: 'hybrid_extractor', timestamp_utc: '2026-01-01T00:00:00Z', total_words: 0, mean_confidence: 1.0, min_confidence: 1.0, low_confidence_count: 0, low_confidence_threshold: 0.85 },
+    full_text: '', pages: [], low_confidence_words: []
+  }) !== true) {
+    throw new Error('Valid 0-page payload rejected');
+  }
+  if (elements.inspectorCard.style.display !== 'none' || elements.inspectorEmpty.style.display !== 'block') {
+    throw new Error('Inspector card was not reset on new document load');
+  }
+  if (elements.pageIndicator.textContent !== 'Page 0 of 0') {
+    throw new Error('Empty document did not reset page indicator: ' + elements.pageIndicator.textContent);
+  }
+
+  // 4. Escape key closes open modal
+  elements.btnGeminiSettings.dispatch('click');
+  if (!elements.geminiSettingsModal.classList.contains('open')) throw new Error('Settings modal did not open');
+  (docListeners.keydown || []).forEach(fn => fn({ key: 'Escape' }));
+  if (elements.geminiSettingsModal.classList.contains('open')) throw new Error('Escape did not close settings modal');
+})().catch(err => {
+  console.error(err);
+  process.exit(1);
+});
+"""
+        run = subprocess.run(
+            ["node", "-e", node_harness, str(app_js)],
+            capture_output=True, text=True, encoding="utf-8",
+        )
+        self.assertEqual(run.returncode, 0, f"UI P1/P2 contract check failed:\nSTDOUT:{run.stdout}\nSTDERR:{run.stderr}")
 
 
 if __name__ == "__main__":

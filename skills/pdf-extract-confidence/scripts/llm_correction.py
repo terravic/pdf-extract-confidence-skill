@@ -18,9 +18,12 @@ import base64
 import io
 import json
 import logging
+import math
 import os
+from pathlib import Path
 import re
 import sys
+import tempfile
 from typing import Any, Dict, List, Optional, Tuple
 import urllib.error
 import urllib.parse
@@ -83,6 +86,37 @@ DEFAULT_API_TIMEOUT_SEC = 45
 
 def _is_int(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _is_finite_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def _validate_threshold(value: Any) -> float:
+    """Validate that a confidence threshold is a finite number in [0.0, 1.0]."""
+    if not _is_finite_number(value) or not (0.0 <= float(value) <= 1.0):
+        raise ValueError(f"threshold must be a finite number in [0.0, 1.0], got {value!r}")
+    return round(float(value), 4)
+
+
+def _atomic_write_text(dest: Path, content: str) -> None:
+    """Atomically write UTF-8 text to dest via a same-directory temp file and os.replace."""
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path: Optional[str] = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=dest.parent, prefix=f".{dest.name}.", suffix=".tmp", delete=False
+        ) as tmp_f:
+            tmp_path = tmp_f.name
+            tmp_f.write(content)
+        os.replace(tmp_path, dest)
+    except Exception:
+        if tmp_path:
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+        raise
 
 
 def _resolve_optional_str(
@@ -620,24 +654,39 @@ class GeminiWordCorrector:
         return self._http_opener.open(req, timeout=timeout)
 
     @staticmethod
-    def _parse_gemini_candidates(resp_data: Dict[str, Any]) -> List[Dict[str, Any]]:
+    def _parse_gemini_candidates(resp_data: Any) -> List[Dict[str, Any]]:
         """Extract JSON suggestion array from a Gemini generateContent response payload."""
-        candidates = resp_data.get("candidates", [])
-        if not candidates:
+        if not isinstance(resp_data, dict):
+            raise ValueError(f"Gemini response must be a JSON object, got {type(resp_data).__name__}")
+        candidates = resp_data.get("candidates")
+        if not isinstance(candidates, list) or not candidates:
             logger.warning("Gemini returned no candidates.")
             return []
 
-        content_parts = candidates[0].get("content", {}).get("parts", [])
+        first_candidate = candidates[0] if isinstance(candidates[0], dict) else {}
+        content = first_candidate.get("content")
+        content_parts = content.get("parts") if isinstance(content, dict) else None
+        if not isinstance(content_parts, list) or not content_parts:
+            return []
+
         # Thinking mode places internal reasoning parts (thought=True) ahead of the final JSON text part
         non_thought_parts = [
             p["text"]
             for p in content_parts
-            if isinstance(p, dict) and not p.get("thought", False) and isinstance(p.get("text"), str)
+            if isinstance(p, dict)
+            and not p.get("thought", False)
+            and isinstance(p.get("text"), str)
+            and p["text"].strip()
         ]
         if non_thought_parts:
             return _extract_json_array(non_thought_parts[-1])
-        if content_parts and isinstance(content_parts[-1], dict):
-            return _extract_json_array(str(content_parts[-1].get("text", "[]")))
+        fallback_parts = [
+            p["text"]
+            for p in content_parts
+            if isinstance(p, dict) and isinstance(p.get("text"), str) and p["text"].strip()
+        ]
+        if fallback_parts:
+            return _extract_json_array(fallback_parts[-1])
         return []
 
     def _call_gemini_api(self, prompt_or_parts: Any) -> List[Dict[str, Any]]:
@@ -691,7 +740,9 @@ class GeminiWordCorrector:
         need_crop: bool,
         encode_b64: bool,
     ) -> Tuple[List[Dict[str, Any]], List[Tuple[int, int]]]:
-        words = page.get("words", [])
+        words = page.get("words") if isinstance(page, dict) else None
+        if not isinstance(words, list):
+            return [], []
         page_img_uri = page.get("image_data") if need_crop else None
         p_width = page.get("width", _DEFAULT_PAGE_WIDTH_PT)
         p_height = page.get("height", _DEFAULT_PAGE_HEIGHT_PT)
@@ -704,8 +755,10 @@ class GeminiWordCorrector:
 
         try:
             for w_idx, w in enumerate(words):
+                if not isinstance(w, dict):
+                    continue
                 conf = w.get("confidence", 1.0)
-                if conf >= thresh or w.get("human_corrected") or w.get("llm_corrected"):
+                if not _is_finite_number(conf) or conf >= thresh or w.get("human_corrected") or w.get("llm_corrected"):
                     continue
 
                 crop_b64 = None
@@ -755,7 +808,11 @@ class GeminiWordCorrector:
         need_crop = (not self.mock_mode) or self.preprocess_patches
         encode_b64 = not self.mock_mode
 
-        for p_idx, page in enumerate(extraction_dict.get("pages", [])):
+        pages = extraction_dict.get("pages", [])
+        if not isinstance(pages, list):
+            raise ValueError("extraction_dict['pages'] must be a list")
+
+        for p_idx, page in enumerate(pages):
             page_items, page_mapping = self._collect_page_review_items(
                 page, p_idx, thresh, len(items_to_review), need_crop, encode_b64
             )
@@ -794,7 +851,9 @@ class GeminiWordCorrector:
         if not self.mock_mode:
             self._require_api_key()
 
-        thresh = threshold if threshold is not None else extraction_dict.get("metadata", {}).get("low_confidence_threshold", 0.85)
+        raw_meta = extraction_dict.get("metadata")
+        meta_thresh = raw_meta.get("low_confidence_threshold", 0.85) if isinstance(raw_meta, dict) else 0.85
+        thresh = _validate_threshold(threshold if threshold is not None else meta_thresh)
         items_to_review, item_mapping = self._collect_review_items(extraction_dict, thresh)
         if not items_to_review:
             return []
@@ -920,7 +979,7 @@ class GeminiWordCorrector:
             "action": action,
             "reason": str(s.get("reason", "")),
         }
-        if "confidence" in s and isinstance(s["confidence"], (int, float)) and not isinstance(s["confidence"], bool):
+        if "confidence" in s and _is_finite_number(s["confidence"]):
             clean_item["confidence"] = s["confidence"]
         if "verdict" in s and isinstance(s["verdict"], str):
             clean_item["verdict"] = s["verdict"]
@@ -1079,7 +1138,8 @@ def main() -> int:
         parser.error(f"--thinking-budget must be in range [0, 8192], got {args.thinking_budget}")
 
     try:
-        with open(args.input, "r", encoding="utf-8") as f:
+        input_path = Path(args.input).expanduser()
+        with open(input_path, "r", encoding="utf-8-sig") as f:
             data = json.load(f)
     except Exception as ex:
         logger.error("Failed to load input JSON '%s': %s", args.input, ex)
@@ -1114,9 +1174,13 @@ def main() -> int:
 
     out_json = json.dumps(updated_data, indent=2, ensure_ascii=False, allow_nan=False)
     if args.output is not None:
-        with open(args.output, "w", encoding="utf-8") as f:
-            f.write(out_json)
-        logger.info("Saved corrected extraction to: %s", args.output)
+        try:
+            out_path = Path(args.output).expanduser().resolve()
+            _atomic_write_text(out_path, out_json)
+            logger.info("Saved corrected extraction to: %s", out_path)
+        except OSError as ex:
+            logger.error("Failed to save corrected extraction to '%s': %s", args.output, ex)
+            return 1
     else:
         _write_stdout_utf8(out_json)
 

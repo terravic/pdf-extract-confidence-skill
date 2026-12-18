@@ -1087,6 +1087,14 @@ body {
   border-left: 4px solid var(--status-high-border);
 }
 
+.toast-error {
+  border-left: 4px solid var(--status-low-border);
+}
+
+.toast-info {
+  border-left: 4px solid var(--accent-primary);
+}
+
 /* ==========================================================================
    Agentic LLM (Gemini) Components & Actions
    ========================================================================== */
@@ -1321,6 +1329,16 @@ body {
   background-color: var(--status-high-bg);
   color: var(--status-high-text);
   border: 1px solid var(--status-high-border);
+  padding: 1px 6px;
+  border-radius: var(--radius-full);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.ai-badge-uncertain {
+  background-color: var(--accent-subtle);
+  color: var(--status-mid-text);
+  border: 1px solid var(--border-strong);
   padding: 1px 6px;
   border-radius: var(--radius-full);
   font-size: 10px;

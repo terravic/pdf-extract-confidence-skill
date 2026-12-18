@@ -33,6 +33,7 @@ import pdfplumber
 logger = logging.getLogger("pdf_confidence_extractor")
 
 _VALID_PAGE_TYPES = frozenset({"digital", "ocr", "hybrid", "empty"})
+_VALID_EXTRACTION_MODES = frozenset({"auto", "digital", "ocr"})
 _VALID_WORD_SOURCES = frozenset({"digital", "ocr", "cloud_docai", "cloud_textract"})
 _VALID_LLM_ACTIONS = frozenset({"correct", "approve", "uncertain"})
 _BBOX_KEYS = frozenset({"x0", "top", "x1", "bottom"})
@@ -166,8 +167,11 @@ class WordConfidenceItem:
         bbox: WordBox,
         line_number: Optional[int] = None,
     ):
+        conf_val = float(confidence)
+        if not math.isfinite(conf_val):
+            raise ValueError(f"confidence must be a finite number, got {confidence!r}")
         self.word = word
-        self.confidence = round(max(0.0, min(1.0, float(confidence))), 4)
+        self.confidence = round(max(0.0, min(1.0, conf_val)), 4)
         self.source = source
         self.bbox = bbox
         self.line_number = line_number
@@ -499,6 +503,8 @@ class PDFConfidenceExtractor:
                 timeout=_TESSERACT_TIMEOUT_SEC,
                 check=True,
             )
+            if pil_image.width <= 0 or pil_image.height <= 0:
+                return [], ""
             scale_x = width / pil_image.width
             scale_y = height / pil_image.height
             words: List[WordConfidenceItem] = []
@@ -518,18 +524,25 @@ class PDFConfidenceExtractor:
             for row in reader:
                 if len(row) < min_cols:
                     continue
-                conf_str = row[i_conf]
+                conf_str = row[i_conf].strip()
                 text_val = row[i_text].strip()
                 if not text_val or conf_str == "-1":
                     continue
-                conf_val = float(conf_str)
-                if conf_val < 0:
+                try:
+                    conf_val = float(conf_str)
+                    raw_left = float(row[i_left])
+                    raw_top = float(row[i_top])
+                    raw_w = float(row[i_width])
+                    raw_h = float(row[i_height])
+                except ValueError:
+                    continue
+                if not all(math.isfinite(v) for v in (conf_val, raw_left, raw_top, raw_w, raw_h)) or conf_val < 0:
                     continue
 
-                left = float(row[i_left]) * scale_x
-                top = float(row[i_top]) * scale_y
-                box_w = float(row[i_width]) * scale_x
-                box_h = float(row[i_height]) * scale_y
+                left = raw_left * scale_x
+                top = raw_top * scale_y
+                box_w = raw_w * scale_x
+                box_h = raw_h * scale_y
                 words.append(
                     WordConfidenceItem(
                         word=text_val,
@@ -547,7 +560,7 @@ class PDFConfidenceExtractor:
             if tmp_img_path:
                 try:
                     os.unlink(tmp_img_path)
-                except FileNotFoundError:
+                except OSError:
                     pass
 
     @staticmethod
@@ -600,16 +613,24 @@ class PDFConfidenceExtractor:
             if not ocr_results:
                 return [], ""
 
+            if pil_image.width <= 0 or pil_image.height <= 0:
+                return [], ""
             scale_x = width / pil_image.width
             scale_y = height / pil_image.height
             words: List[WordConfidenceItem] = []
 
             for box_pts, raw_text, raw_score in ocr_results:
                 text_str = str(raw_text).strip()
-                if not text_str:
+                if not text_str or not box_pts:
+                    continue
+                try:
+                    score_f = float(raw_score)
+                except (TypeError, ValueError):
+                    continue
+                if not math.isfinite(score_f):
                     continue
 
-                score_val = round(float(raw_score), 4)
+                score_val = round(score_f, 4)
                 xs = [pt[0] for pt in box_pts]
                 ys = [pt[1] for pt in box_pts]
                 words.extend(
@@ -808,7 +829,10 @@ class PDFConfidenceExtractor:
             threshold: Minimum confidence threshold (0.0 to 1.0).
             mode: Extraction mode: 'auto', 'digital', or 'ocr'.
         """
-        path = Path(pdf_path).resolve()
+        if mode not in _VALID_EXTRACTION_MODES:
+            raise ValueError(f"mode must be one of {sorted(_VALID_EXTRACTION_MODES)}, got {mode!r}")
+
+        path = Path(pdf_path).expanduser().resolve()
         if not path.exists():
             raise FileNotFoundError(f"PDF file not found: {path}")
         if not path.is_file():
@@ -860,16 +884,19 @@ class PDFConfidenceExtractor:
 
 
 @functools.lru_cache(maxsize=8)
-def _load_schema_validator(resolved_path: str, mtime_ns: int) -> Any:
+def _load_schema_validator(resolved_path: str, mtime_ns: int, size_bytes: int) -> Any:
     import jsonschema
 
-    schema = json.loads(Path(resolved_path).read_text(encoding="utf-8"))
+    schema = json.loads(Path(resolved_path).read_text(encoding="utf-8-sig"))
     validator_cls = jsonschema.validators.validator_for(schema)
     validator_cls.check_schema(schema)
     return validator_cls(schema)
 
 
-def validate_against_schema(output_dict: Dict[str, Any], schema_path: Optional[Path] = None) -> Tuple[bool, Optional[str]]:
+def validate_against_schema(
+    output_dict: Dict[str, Any],
+    schema_path: Optional[str | Path] = None,
+) -> Tuple[bool, Optional[str]]:
     """Validate extraction dictionary against the official JSON schema."""
     try:
         import jsonschema  # noqa: F401
@@ -877,13 +904,14 @@ def validate_against_schema(output_dict: Dict[str, Any], schema_path: Optional[P
         return _validate_structurally(output_dict)
 
     try:
-        target_path = (schema_path if schema_path is not None else Path(__file__).parent.parent / "resources" / "schema.json").resolve()
+        raw_path = Path(schema_path).expanduser() if schema_path is not None else Path(__file__).parent.parent / "resources" / "schema.json"
+        target_path = raw_path.resolve()
         try:
             stat = target_path.stat()
         except FileNotFoundError:
             return False, f"Schema file not found at {schema_path or target_path}"
 
-        validator = _load_schema_validator(str(target_path), stat.st_mtime_ns)
+        validator = _load_schema_validator(str(target_path), stat.st_mtime_ns, stat.st_size)
         validator.validate(output_dict)
         return True, None
     except Exception as ex:
@@ -1120,9 +1148,8 @@ def generate_html_dashboard(
         .replace('<script src="app.js"></script>', f"<script>\n{js_content_injected}\n</script>")
     )
 
-    out_path = Path(output_html_path).resolve()
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(html_bundled, encoding="utf-8")
+    out_path = Path(output_html_path).expanduser().resolve()
+    _atomic_write_text(out_path, html_bundled)
     return out_path
 
 
@@ -1320,32 +1347,35 @@ def main() -> int:
         else ""
     )
 
-    if args.output is not None:
-        out_path = Path(args.output).resolve()
-        out_path.parent.mkdir(parents=True, exist_ok=True)
-        out_path.write_text(json_str, encoding="utf-8")
-        logger.info("Extraction successfully written to: %s", out_path)
-    elif args.html_output is None:
-        _write_stdout_utf8(json_str)
+    try:
+        if args.output is not None:
+            out_path = Path(args.output).expanduser().resolve()
+            _atomic_write_text(out_path, json_str)
+            logger.info("Extraction successfully written to: %s", out_path)
+        elif args.html_output is None:
+            _write_stdout_utf8(json_str)
 
-    safe_js_payload: Optional[str] = None
-    if args.html_output is not None or args.sync_ui:
-        safe_js_payload = _escape_js_json(json_str) if (args.compact and needs_json_str) else _serialize_js_json(output_dict)
+        safe_js_payload: Optional[str] = None
+        if args.html_output is not None or args.sync_ui:
+            safe_js_payload = _escape_js_json(json_str) if (args.compact and needs_json_str) else _serialize_js_json(output_dict)
 
-    if args.html_output is not None:
-        dashboard_dest = Path(args.html_output).resolve()
-        dashboard_path = generate_html_dashboard(output_dict, dashboard_dest, _serialized_payload=safe_js_payload)
-        logger.info(
-            "Interactive HTML Dashboard generated for %s at: %s",
-            output_dict.get("metadata", {}).get("filename", "PDF"),
-            dashboard_path,
-        )
+        if args.html_output is not None:
+            dashboard_dest = Path(args.html_output).expanduser().resolve()
+            dashboard_path = generate_html_dashboard(output_dict, dashboard_dest, _serialized_payload=safe_js_payload)
+            logger.info(
+                "Interactive HTML Dashboard generated for %s at: %s",
+                output_dict.get("metadata", {}).get("filename", "PDF"),
+                dashboard_path,
+            )
 
-    if args.sync_ui:
-        ui_dir = Path(__file__).resolve().parent.parent / "ui"
-        if ui_dir.exists():
-            _atomic_write_text(ui_dir / "latest_extraction.json", json_str)
-            _atomic_write_text(ui_dir / "latest_data.js", f"window.__LATEST_EXTRACTION_DATA__ = {safe_js_payload};\n")
+        if args.sync_ui:
+            ui_dir = Path(__file__).resolve().parent.parent / "ui"
+            if ui_dir.exists():
+                _atomic_write_text(ui_dir / "latest_extraction.json", json_str)
+                _atomic_write_text(ui_dir / "latest_data.js", f"window.__LATEST_EXTRACTION_DATA__ = {safe_js_payload};\n")
+    except OSError as ex:
+        logger.error("Failed to write output file: %s", ex)
+        return 1
 
     return 0
 

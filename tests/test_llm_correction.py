@@ -33,7 +33,11 @@ LLM_SCRIPT = SCRIPTS_DIR / "llm_correction.py"
 
 def _clean_env() -> dict:
     env = dict(os.environ)
-    for var in ("GEMINI_API_KEY", "GOOGLE_API_KEY", "GEMINI_MODEL", "TESSERACT_CMD", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"):
+    for var in (
+        "GEMINI_API_KEY", "GOOGLE_API_KEY", "GEMINI_MODEL", "TESSERACT_CMD",
+        "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY",
+        "http_proxy", "https_proxy", "all_proxy", "no_proxy",
+    ):
         env.pop(var, None)
     env["PYTHONUTF8"] = "1"
     return env
@@ -433,6 +437,67 @@ class TestLLMCorrectionEngine(unittest.TestCase):
                 capture_output=True, text=True, encoding="utf-8", env=_clean_env(),
             )
             self.assertNotEqual(res_empty_out.returncode, 0)
+
+    def test_p1_p2_threshold_validation_malformed_candidates_nan_and_bom_cli(self):
+        corrector = GeminiWordCorrector(mock_mode=True)
+
+        # Invalid/NaN threshold must fail closed instead of sending every word
+        for bad_thresh in (float("nan"), float("inf"), -0.1, 1.1, True, "0.85"):
+            with self.assertRaises(ValueError):
+                corrector.correct_low_confidence_tokens(self.sample_extraction, threshold=bad_thresh)
+
+        # Non-dict metadata handled gracefully
+        self.assertEqual(corrector.correct_low_confidence_tokens({"metadata": None, "pages": [{"words": []}]}), [])
+
+        # Malformed Gemini candidate shapes handled safely without AttributeError/TypeError
+        self.assertEqual(corrector._parse_gemini_candidates({"candidates": [{"content": None}]}), [])
+        self.assertEqual(corrector._parse_gemini_candidates({"candidates": [{"content": {"parts": None}}]}), [])
+        with self.assertRaises(ValueError):
+            corrector._parse_gemini_candidates(["not", "an", "object"])
+
+        # Trailing empty text part after valid JSON part must not break parsing
+        trailing_empty = {
+            "candidates": [{
+                "content": {
+                    "parts": [
+                        {"thought": True, "text": "thinking..."},
+                        {"text": '[{"index": 0, "action": "correct", "suggested_word": "Total", "reason": "ok"}]'},
+                        {"text": "   "},
+                    ]
+                }
+            }]
+        }
+        parsed = corrector._parse_gemini_candidates(trailing_empty)
+        self.assertEqual(len(parsed), 1)
+        self.assertEqual(parsed[0]["suggested_word"], "Total")
+
+        # NaN/Inf confidence in suggestion must be stripped so JSON serialization succeeds with allow_nan=False
+        doc = copy.deepcopy(self.sample_extraction)
+        updated = corrector.apply_suggestions(
+            doc,
+            [{
+                "page": 1, "word_index": 2, "original_word": "INV-2O26-8841",
+                "suggested_word": "INV-2026-8841", "action": "correct",
+                "reason": "fix", "confidence": float("nan"),
+            }],
+            auto_apply_all=False,
+        )
+        self.assertNotIn("confidence", updated["llm_suggestions"][0])
+        json.dumps(updated, allow_nan=False)
+
+        # CLI reads UTF-8 BOM JSON and creates nested parent dirs atomically for --output
+        with tempfile.TemporaryDirectory() as tmpdir:
+            bom_input = Path(tmpdir) / "bom_input.json"
+            bom_input.write_bytes(b"\xef\xbb\xbf" + json.dumps(self.sample_extraction).encode("utf-8"))
+            nested_output = Path(tmpdir) / "nested" / "dir" / "out.json"
+            res = subprocess.run(
+                [sys.executable, str(LLM_SCRIPT), "--input", str(bom_input), "--output", str(nested_output), "--auto-apply", "--mock"],
+                capture_output=True, text=True, encoding="utf-8", env=_clean_env(),
+            )
+            self.assertEqual(res.returncode, 0, f"BOM CLI failed: {res.stderr}")
+            self.assertTrue(nested_output.is_file())
+            out_data = json.loads(nested_output.read_text(encoding="utf-8"))
+            self.assertEqual(out_data["pages"][0]["words"][2]["word"], "INV-2026-8841")
 
 
 if __name__ == "__main__":

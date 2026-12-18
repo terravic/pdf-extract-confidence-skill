@@ -133,6 +133,7 @@
     historyStack: [],
     activeSingleAiSuggestion: null,
     isBatchAiRunning: false,
+    isSingleAiRunning: false,
     docLoadId: 0
   };
 
@@ -164,7 +165,7 @@
     if (state.filterMode === "low" && w.confidence >= state.threshold) return true;
     if (state.filterMode === "corrected" && !w.human_corrected) return true;
     if (state.filterMode === "ai" && !w.llm_corrected && !w.llm_approved) return true;
-    if (queryLower && !w.word.toLowerCase().includes(queryLower)) return true;
+    if (queryLower && !String(w.word || "").toLowerCase().includes(queryLower)) return true;
     return false;
   }
 
@@ -179,7 +180,11 @@
   }
 
   function activateTab(tabId) {
-    dom.tabItems.forEach(t => t.classList.toggle("active", t.getAttribute("data-tab") === tabId));
+    dom.tabItems.forEach(t => {
+      const isActive = t.getAttribute("data-tab") === tabId;
+      t.classList.toggle("active", isActive);
+      t.setAttribute("aria-selected", isActive ? "true" : "false");
+    });
     dom.tabPanes.forEach(p => p.classList.toggle("active", p.id === tabId));
   }
 
@@ -595,6 +600,7 @@
       : '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
 
     page.words.forEach(w => {
+      if (!w.word || !w.word.trim() || !w.bbox) return;
       const box = w.bbox;
       const boxHeight = Math.max(10, box.bottom - box.top);
       const fontSize = Math.max(8.5, Math.min(boxHeight * 0.85, 16));
@@ -617,7 +623,16 @@
 
   function renderVisualPage() {
     const page = state.data.pages[state.currentPage - 1];
-    if (!page || !dom.pdfCanvas) return;
+    if (!dom.pdfCanvas) return;
+    if (!page) {
+      if (dom.pageIndicator) dom.pageIndicator.textContent = "Page 0 of 0";
+      if (dom.overlayContainer) dom.overlayContainer.innerHTML = "";
+      const ctx = dom.pdfCanvas.getContext("2d");
+      if (ctx) ctx.clearRect(0, 0, dom.pdfCanvas.width, dom.pdfCanvas.height);
+      renderedPageNum = null;
+      paintedCanvasKey = null;
+      return;
+    }
 
     if (dom.pageIndicator) {
       dom.pageIndicator.textContent = `Page ${state.currentPage} of ${state.data.pages.length}`;
@@ -654,6 +669,7 @@
     const sel = state.selectedWordRef;
 
     page.words.forEach((w, idx) => {
+      if (!w.word || !w.word.trim() || !w.bbox) return;
       const box = w.bbox;
       const isSelected = sel && sel.pageNum === state.currentPage && sel.wordIndex === idx;
       const boxEl = document.createElement("div");
@@ -686,6 +702,7 @@
     const nodes = [];
 
     page.words.forEach((w, idx) => {
+      if (!w.word || !w.word.trim()) return;
       const isSelected = sel && sel.pageNum === state.currentPage && sel.wordIndex === idx;
       const span = document.createElement("span");
       span.className = "token-word";
@@ -705,6 +722,7 @@
     if (suggestions.length === 0) {
       if (dom.aiQueueBanner) dom.aiQueueBanner.style.display = "none";
       if (dom.aiSuggestionsTableWrapper) dom.aiSuggestionsTableWrapper.style.display = "none";
+      if (dom.aiReviewTableBody) dom.aiReviewTableBody.innerHTML = "";
       return;
     }
 
@@ -713,11 +731,14 @@
     if (dom.aiQueueStatusText) {
       let correctCount = 0;
       let approveCount = 0;
+      let uncertainCount = 0;
       for (let i = 0; i < suggestions.length; i++) {
         if (suggestions[i].action === "correct") correctCount++;
         else if (suggestions[i].action === "approve") approveCount++;
+        else uncertainCount++;
       }
-      dom.aiQueueStatusText.textContent = `Gemini (${state.geminiModel}): ${correctCount} corrections, ${approveCount} approvals staged for review.`;
+      const uncertainSuffix = uncertainCount > 0 ? `, ${uncertainCount} uncertain` : "";
+      dom.aiQueueStatusText.textContent = `Gemini (${state.geminiModel}): ${correctCount} corrections, ${approveCount} approvals${uncertainSuffix} staged for review.`;
     }
     renderAiReviewTable(suggestions);
   }
@@ -770,9 +791,13 @@
     const rows = [];
     suggestions.forEach((s, idx) => {
       const tr = document.createElement("tr");
-      const isCorrect = s.action === "correct";
-      const badgeClass = isCorrect ? "ai-badge-correct" : "ai-badge-approve";
-      const actionLabel = isCorrect ? "Suggest Fix" : "Approve As-Is";
+      const badgeClass = s.action === "correct"
+        ? "ai-badge-correct"
+        : (s.action === "approve" ? "ai-badge-approve" : "ai-badge-uncertain");
+      const actionLabel = s.action === "correct"
+        ? "Suggest Fix"
+        : (s.action === "approve" ? "Approve As-Is" : "Uncertain");
+      const confVal = typeof s.confidence === "number" && Number.isFinite(s.confidence) ? s.confidence : 0.7;
 
       tr.innerHTML = `
         <td style="font-family: var(--font-mono); color: var(--text-muted);">${idx + 1}</td>
@@ -780,7 +805,7 @@
           <span class="ai-table-word">${escapeHtml(s.original_word)}</span>
           <span class="ai-table-context" title="${escapeHtml(s.context || "")}">${escapeHtml(s.context || `Page ${s.page}`)}</span>
         </td>
-        <td><span class="kpi-badge low">${Math.round((s.confidence || 0.7) * 100)}%</span></td>
+        <td><span class="kpi-badge low">${Math.round(confVal * 100)}%</span></td>
         <td><span class="${badgeClass}">${actionLabel}</span></td>
         <td><span class="ai-table-suggested">${escapeHtml(s.suggested_word)}</span></td>
         <td style="font-size: 11px; color: var(--text-secondary); max-width: 180px;">${escapeHtml(s.reason)}</td>
@@ -891,6 +916,9 @@
     if (!newText) return;
 
     pushHistorySnapshot();
+    if (sel.word.original_word === undefined && newText !== sel.word.word) {
+      sel.word.original_word = sel.word.word;
+    }
     sel.word.word = newText;
     sel.word.confidence = 1.0;
     sel.word.human_corrected = true;
@@ -936,7 +964,10 @@
   }
 
   function pushHistorySnapshot() {
-    state.historyStack.push(cloneExtractionStateForUndo(state.data));
+    state.historyStack.push({
+      data: cloneExtractionStateForUndo(state.data),
+      aiSuggestions: (state.aiSuggestions || []).map(s => Object.assign({}, s))
+    });
     if (state.historyStack.length > MAX_UNDO_HISTORY) state.historyStack.shift();
     updateUndoButton();
   }
@@ -949,7 +980,9 @@
 
   function undoLastAction() {
     if (state.historyStack.length === 0) return;
-    state.data = state.historyStack.pop();
+    const snapshot = state.historyStack.pop();
+    state.data = snapshot.data;
+    state.aiSuggestions = snapshot.aiSuggestions;
     refreshWorkspace();
     updateUndoButton();
     if (state.selectedWordRef) {
@@ -1043,9 +1076,9 @@
 
     const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
     const timeoutId = controller ? setTimeout(() => controller.abort(), API_TIMEOUT_MS) : null;
-    let resp;
+    let json;
     try {
-      resp = await fetch(url, {
+      const resp = await fetch(url, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -1054,21 +1087,23 @@
         body: JSON.stringify(payload),
         signal: controller ? controller.signal : undefined
       });
+
+      if (!resp.ok) {
+        const errText = await resp.text();
+        throw new Error(`Gemini API error HTTP ${resp.status}: ${errText}`);
+      }
+
+      json = await resp.json();
     } finally {
       if (timeoutId) clearTimeout(timeoutId);
     }
 
-    if (!resp.ok) {
-      const errText = await resp.text();
-      throw new Error(`Gemini API error HTTP ${resp.status}: ${errText}`);
-    }
-
-    const json = await resp.json();
-    const contentParts = json.candidates?.[0]?.content?.parts || [];
-    const nonThoughtParts = contentParts.filter(p => !p.thought && p.text);
+    const contentParts = json?.candidates?.[0]?.content?.parts || [];
+    const nonThoughtParts = contentParts.filter(p => p && !p.thought && typeof p.text === "string" && p.text.trim());
+    const fallbackParts = contentParts.filter(p => p && typeof p.text === "string" && p.text.trim());
     const rawText = nonThoughtParts.length
       ? nonThoughtParts[nonThoughtParts.length - 1].text
-      : (contentParts[contentParts.length - 1]?.text || "[]");
+      : (fallbackParts.length ? fallbackParts[fallbackParts.length - 1].text : "[]");
 
     return extractJsonFromModelText(rawText, { expectArray });
   }
@@ -1149,6 +1184,7 @@
   const RE_URL_PREFIX = /^(?:https?:\/\/|www\.)/i;
   const RE_UNMATCHED_BRACKET = /[\)\]\}]+([,\.;:!\?]?)$/;
   const RE_NUMERIC_COMMA = /^\d+,\d+$/;
+  const RE_ILLEGIBLE_SCRIBBLE = /^[^a-zA-Z0-9]{3,}$/;
 
   // Rule-based OCR correction heuristic for offline mode or fallback
   function applyHeuristicOcrFix(word, context) {
@@ -1269,6 +1305,10 @@
       return { action: "approve", suggested_word: word, reason: "Balanced parenthetical specification approved as-is." };
     }
 
+    if (RE_ILLEGIBLE_SCRIBBLE.test(word)) {
+      return { action: "uncertain", suggested_word: word, reason: "Indecipherable ink scribble flagged for human verification." };
+    }
+
     return { action: "approve", suggested_word: word, reason: "Confirmed valid token spelling within line sentence context." };
   }
 
@@ -1286,7 +1326,7 @@
   function normalizeAiResult(raw, fallbackWord, defaultReason) {
     const safe = raw && typeof raw === "object" ? raw : {};
     return {
-      action: VALID_LLM_ACTIONS.has(safe.action) ? safe.action : "approve",
+      action: VALID_LLM_ACTIONS.has(safe.action) ? safe.action : "uncertain",
       suggested_word: typeof safe.suggested_word === "string" ? safe.suggested_word : fallbackWord,
       reason: typeof safe.reason === "string" && safe.reason ? safe.reason : defaultReason
     };
@@ -1451,26 +1491,42 @@ Return a single JSON object:
   }
 
   async function runSingleWordAiSuggest() {
+    if (state.isSingleAiRunning) return;
     const sel = getSelectedWord();
     if (!sel) return;
     const { pageNum, wordIndex, word: w } = sel;
     const ctx = extractSurroundingContext(pageNum, wordIndex);
+    const runDocId = state.docLoadId;
     const origBtnHtml = dom.btnAiSuggest ? dom.btnAiSuggest.innerHTML : "";
-    if (dom.btnAiSuggest) dom.btnAiSuggest.textContent = "Checking...";
+    state.isSingleAiRunning = true;
+    if (dom.btnAiSuggest) {
+      dom.btnAiSuggest.disabled = true;
+      dom.btnAiSuggest.textContent = "Checking...";
+    }
 
     try {
       const raw = state.geminiApiKey
         ? await callGeminiApi(buildSingleWordCorrectionParts(w, pageNum, ctx), { expectArray: false })
         : applyHeuristicOcrFix(w.word, ctx);
+      if (
+        state.docLoadId !== runDocId ||
+        !state.selectedWordRef ||
+        state.selectedWordRef.pageNum !== pageNum ||
+        state.selectedWordRef.wordIndex !== wordIndex
+      ) {
+        return;
+      }
       const normalized = normalizeAiResult(Array.isArray(raw) ? raw[0] : raw, w.word, "Audited by Gemini.");
       state.activeSingleAiSuggestion = Object.assign({ pageNum, wordIndex }, normalized);
 
       if (dom.inspAiSuggestionBox) {
         dom.inspAiSuggestionBox.style.display = "flex";
         if (dom.inspAiActionBadge) {
-          const isCorrect = state.activeSingleAiSuggestion.action === "correct";
-          dom.inspAiActionBadge.textContent = isCorrect ? "Suggest Fix" : "Approve As-Is";
-          dom.inspAiActionBadge.className = `kpi-badge ${isCorrect ? "low" : "high"}`;
+          const act = state.activeSingleAiSuggestion.action;
+          dom.inspAiActionBadge.textContent = act === "correct"
+            ? "Suggest Fix"
+            : (act === "approve" ? "Approve As-Is" : "Uncertain");
+          dom.inspAiActionBadge.className = `kpi-badge ${act === "correct" ? "low" : (act === "approve" ? "high" : "info")}`;
         }
         if (dom.inspAiSuggestedWord) dom.inspAiSuggestedWord.textContent = state.activeSingleAiSuggestion.suggested_word;
         if (dom.inspAiReason) dom.inspAiReason.textContent = state.activeSingleAiSuggestion.reason;
@@ -1478,7 +1534,11 @@ Return a single JSON object:
     } catch (err) {
       showToast("AI Suggestion error: " + err.message, "error");
     } finally {
-      if (dom.btnAiSuggest) dom.btnAiSuggest.innerHTML = origBtnHtml;
+      state.isSingleAiRunning = false;
+      if (dom.btnAiSuggest) {
+        dom.btnAiSuggest.disabled = false;
+        dom.btnAiSuggest.innerHTML = origBtnHtml;
+      }
     }
   }
 
@@ -1637,9 +1697,18 @@ Return a single JSON object:
     showToast(`Saved settings for ${state.geminiModel} (${state.aiWorkflowMode === "direct" ? "Direct Auto-Apply" : "Staged Review Table"})`);
   }
 
+  function parseJsonStringSafe(raw) {
+    return JSON.parse(String(raw || "").replace(/^\uFEFF/, ""));
+  }
+
   function loadDataPayload(parsed, sourceName = "") {
-    if (!parsed || !parsed.pages || !parsed.metadata) {
-      showToast("Invalid extraction JSON: missing pages or metadata.", "error");
+    if (
+      !parsed || typeof parsed !== "object" || Array.isArray(parsed) ||
+      !Array.isArray(parsed.pages) ||
+      !parsed.metadata || typeof parsed.metadata !== "object" || Array.isArray(parsed.metadata) ||
+      !parsed.pages.every(p => p && typeof p === "object" && Array.isArray(p.words))
+    ) {
+      showToast("Invalid extraction JSON: expected object with metadata and pages[].words.", "error");
       return false;
     }
     state.docLoadId++;
@@ -1649,9 +1718,14 @@ Return a single JSON object:
     state.data = parsed;
     state.currentPage = 1;
     state.selectedWordRef = null;
-    state.aiSuggestions = parsed.llm_suggestions || [];
+    state.aiSuggestions = Array.isArray(parsed.llm_suggestions)
+      ? parsed.llm_suggestions.map(s => Object.assign({}, s))
+      : [];
     state.historyStack = [];
     state.activeSingleAiSuggestion = null;
+    if (dom.inspectorCard) dom.inspectorCard.style.display = "none";
+    if (dom.inspectorEmpty) dom.inspectorEmpty.style.display = "block";
+    if (dom.inspAiSuggestionBox) dom.inspAiSuggestionBox.style.display = "none";
     updateUndoButton();
 
     computeFitZoom("width");
@@ -1671,7 +1745,7 @@ Return a single JSON object:
     const reader = new FileReader();
     reader.onload = (event) => {
       try {
-        loadDataPayload(JSON.parse(event.target.result), file.name);
+        loadDataPayload(parseJsonStringSafe(event.target.result), file.name);
       } catch (err) {
         showToast(`${errorPrefix}: ${err.message}`, "error");
       }
@@ -1682,11 +1756,12 @@ Return a single JSON object:
   function handleFileSelect(e) {
     const file = e.target.files[0];
     if (!file) return;
-    if (file.name.endsWith(".json")) {
+    if (file.name.toLowerCase().endsWith(".json")) {
       readJsonFile(file, "Error parsing JSON file");
     } else {
       showToast("Unsupported file type. Please load an extraction .json file.", "error");
     }
+    e.target.value = "";
   }
 
   function flushPendingInspectorEdit() {
@@ -1696,6 +1771,10 @@ Return a single JSON object:
     const inputVal = dom.inspEditInput.value.trim();
     if (!inputVal || inputVal === sel.word.word) return false;
 
+    pushHistorySnapshot();
+    if (sel.word.original_word === undefined) {
+      sel.word.original_word = sel.word.word;
+    }
     sel.word.word = inputVal;
     sel.word.confidence = 1.0;
     sel.word.human_corrected = true;
@@ -1749,6 +1828,14 @@ Return a single JSON object:
     recalculateMetrics({ skipJsonTab: true });
 
     const jsonStr = JSON.stringify(state.data, null, 2);
+    renderJsonTab(jsonStr);
+    if (didFlushEdit) {
+      paintedCanvasKey = null;
+      renderVisualPage();
+      renderTextFlow();
+      renderAuditQueue();
+    }
+
     const baseName = (state.data.metadata.filename || "document").replace(/\.pdf$/i, "").replace(/\.json$/i, "");
     const filename = `${baseName}_corrected.json`;
 
@@ -1760,13 +1847,6 @@ Return a single JSON object:
     const meta = state.data.metadata;
     const totalEdits = (meta.human_corrections_count || 0) + (meta.llm_corrections_count || 0) + (meta.llm_approved_count || 0);
     showToast(`Downloaded ${filename} (${totalEdits} verified corrections)`);
-
-    renderJsonTab(jsonStr);
-    if (didFlushEdit) {
-      renderVisualPage();
-      renderTextFlow();
-      renderAuditQueue();
-    }
   }
 
   function showToast(message, type = "success") {
@@ -2047,6 +2127,16 @@ Return a single JSON object:
     if (dom.fileInput) dom.fileInput.addEventListener("change", handleFileSelect);
     if (dom.undoBtn) dom.undoBtn.addEventListener("click", undoLastAction);
     document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        if (dom.geminiSettingsModal && dom.geminiSettingsModal.classList.contains("open")) {
+          closeGeminiSettingsModal();
+          return;
+        }
+        if (dom.jsonModal && dom.jsonModal.classList.contains("open")) {
+          closeJsonModal();
+          return;
+        }
+      }
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z") {
         const tag = document.activeElement && document.activeElement.tagName;
         if (tag === "INPUT" || tag === "TEXTAREA") return;
@@ -2116,8 +2206,9 @@ Return a single JSON object:
       const jsonParam = params.get("json") || params.get("data") || params.get("file") || params.get("src") || params.get("doc");
       if (!jsonParam) return false;
 
-      if (jsonParam.trim().startsWith("{") || jsonParam.trim().startsWith("[")) {
-        const parsed = JSON.parse(jsonParam);
+      const cleanParam = jsonParam.replace(/^\uFEFF/, "").trim();
+      if (cleanParam.startsWith("{") || cleanParam.startsWith("[")) {
+        const parsed = parseJsonStringSafe(cleanParam);
         return loadDataPayload(parsed, "URL Payload");
       }
       if (!isSafeSameOriginUrl(jsonParam)) {
@@ -2151,7 +2242,7 @@ Return a single JSON object:
       if (!isTrustedMessageEvent(e) || !e.data) return;
       let payload = e.data.data || e.data.payload || e.data;
       if (typeof payload === "string") {
-        try { payload = JSON.parse(payload); } catch (err) { return; }
+        try { payload = parseJsonStringSafe(payload); } catch (err) { return; }
       }
       if (payload && typeof payload === "object" && payload.pages && payload.metadata) {
         loadDataPayload(payload, payload.metadata.filename || "Injected Payload");
@@ -2164,7 +2255,7 @@ Return a single JSON object:
       e.preventDefault();
       e.stopPropagation();
       const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
-      if (file && file.name.endsWith(".json")) {
+      if (file && file.name.toLowerCase().endsWith(".json")) {
         readJsonFile(file, "Error parsing dropped JSON");
       }
     });
@@ -2187,8 +2278,8 @@ Return a single JSON object:
 
     checkUrlParams();
 
-    if (state.data.llm_suggestions && state.data.llm_suggestions.length > 0) {
-      state.aiSuggestions = state.data.llm_suggestions;
+    if (Array.isArray(state.data.llm_suggestions) && state.data.llm_suggestions.length > 0) {
+      state.aiSuggestions = state.data.llm_suggestions.map(s => Object.assign({}, s));
     }
     setGlobalThreshold(state.data.metadata.low_confidence_threshold ?? DEFAULT_THRESHOLD, { force: true });
     updateUndoButton();

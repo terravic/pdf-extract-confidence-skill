@@ -1196,6 +1196,142 @@ vm.runInNewContext(src, ctx);
         )
         self.assertEqual(run.returncode, 0, f"UI P1/P2 contract check failed:\nSTDOUT:{run.stdout}\nSTDERR:{run.stderr}")
 
+    def test_ui_image_data_rejects_network_urls_and_svg_data_uris(self):
+        app_js = UI_DIR / "app.js"
+        if not shutil.which("node"):
+            self.skipTest("node binary not available")
+
+        node_harness = r"""
+const fs = require('fs');
+const vm = require('vm');
+const src = fs.readFileSync(process.argv[1], 'utf8');
+
+const elements = {};
+const imageSrcAssignments = [];
+let fillTextCalls = 0;
+function makeEl(id) {
+  const classes = new Set();
+  let _innerHTML = '';
+  return {
+    id, value: '', textContent: '', style: {}, disabled: false, checked: false,
+    className: '', clientWidth: 800, clientHeight: 600, children: [],
+    get innerHTML() { return _innerHTML; },
+    set innerHTML(v) { _innerHTML = String(v); if (_innerHTML === '') this.children = []; },
+    classList: {
+      toggle(c, f) { f === undefined ? (classes.has(c) ? classes.delete(c) : classes.add(c)) : (f ? classes.add(c) : classes.delete(c)); },
+      add(c) { classes.add(c); }, remove(c) { classes.delete(c); }, contains(c) { return classes.has(c); }
+    },
+    addEventListener() {},
+    querySelector() { return null; },
+    appendChild(child) { this.children.push(child); },
+    removeChild() {},
+    setAttribute() {},
+    getAttribute() { return ''; },
+    getContext() {
+      return {
+        clearRect() {}, drawImage() {}, fillRect() {}, strokeRect() {},
+        fillText() { fillTextCalls += 1; },
+      };
+    },
+  };
+}
+
+class SpyImage {
+  constructor() { this.complete = false; this.naturalWidth = 0; this._src = ''; }
+  set src(v) { this._src = v; imageSrcAssignments.push(v); }
+  get src() { return this._src; }
+}
+
+const ctx = {
+  console, setTimeout, clearTimeout, requestAnimationFrame: () => {}, URL, URLSearchParams,
+  Image: SpyImage,
+  Blob: class {},
+  navigator: {},
+  matchMedia: () => ({ matches: false, addEventListener() {} }),
+  document: {
+    readyState: 'complete',
+    documentElement: { setAttribute() {}, getAttribute() { return ''; } },
+    body: { setAttribute() {}, getAttribute() { return ''; }, appendChild() {}, removeChild() {} },
+    activeElement: null,
+    getElementById(id) { return (elements[id] ||= makeEl(id)); },
+    querySelectorAll() { return []; },
+    createElement(tag) { return makeEl(tag); },
+    createTextNode(t) { return { textContent: t }; },
+    addEventListener() {},
+  },
+  window: null,
+};
+ctx.window = ctx;
+ctx.location = { origin: 'https://example.test', protocol: 'https:', href: 'https://example.test/ui/index.html', search: '' };
+ctx.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
+ctx.sessionStorage = { getItem: () => null, setItem() {}, removeItem() {} };
+ctx.addEventListener = () => {};
+
+function makeDoc(imageData) {
+  return {
+    metadata: {
+      filename: 'test.pdf', total_pages: 1, extraction_engine: 'hybrid_extractor',
+      timestamp_utc: '2026-01-01T00:00:00Z', total_words: 1, mean_confidence: 0.95,
+      min_confidence: 0.95, low_confidence_count: 0, low_confidence_threshold: 0.85,
+    },
+    full_text: 'Hello',
+    pages: [{
+      page_number: 1, page_type: 'digital', width: 612, height: 792, word_count: 1,
+      mean_confidence: 0.95, text: 'Hello', image_data: imageData,
+      words: [{ word: 'Hello', confidence: 0.95, source: 'digital', bbox: { x0: 10, top: 10, x1: 50, bottom: 24 } }],
+    }],
+    low_confidence_words: [],
+  };
+}
+
+ctx.__LATEST_EXTRACTION_DATA__ = makeDoc('https://attacker.example/beacon');
+vm.runInNewContext(src, ctx);
+
+if (imageSrcAssignments.length !== 0) {
+  throw new Error('Blocked https image_data still set Image.src: ' + JSON.stringify(imageSrcAssignments));
+}
+if (fillTextCalls < 1) {
+  throw new Error('Expected synthetic canvas fallback when image_data is rejected');
+}
+
+for (const bad of [
+  'http://127.0.0.1:8080/probe',
+  '//attacker.example/proto-relative',
+  'data:image/svg+xml;base64,PHN2Zy8+',
+  'data:text/html;base64,PGgxPkZhaWw8L2gxPg==',
+  'javascript:alert(1)',
+  'data:image/jpeg;base64,',
+  'data:image/png;base64,   ',
+  'data:image/webp;base64,===',
+]) {
+  fillTextCalls = 0;
+  ctx.loadExtractionData(makeDoc(bad));
+  if (imageSrcAssignments.length !== 0) {
+    throw new Error('Unsafe image_data unexpectedly assigned to Image.src: ' + bad);
+  }
+  if (fillTextCalls < 1) {
+    throw new Error('Missing synthetic fallback for unsafe image_data: ' + bad);
+  }
+}
+
+for (const good of [
+  'data:image/jpeg;base64,/9j/4AAQ',
+  'data:image/png;base64,iVBORw0KGgo=',
+  'data:image/webp;base64,UklGRg==',
+]) {
+  const before = imageSrcAssignments.length;
+  ctx.loadExtractionData(makeDoc(good));
+  if (imageSrcAssignments.length !== before + 1 || imageSrcAssignments[before] !== good) {
+    throw new Error('Valid raster data URI was not rendered: ' + good);
+  }
+}
+"""
+        run = subprocess.run(
+            ["node", "-e", node_harness, str(app_js)],
+            capture_output=True, text=True, encoding="utf-8",
+        )
+        self.assertEqual(run.returncode, 0, f"UI image_data guard test failed:\nSTDOUT:{run.stdout}\nSTDERR:{run.stderr}")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -23,6 +23,17 @@
 
   const VALID_THEMES = new Set(["light", "dark", "system"]);
   const VALID_LLM_ACTIONS = new Set(["correct", "approve", "uncertain"]);
+  const AI_ACTION_DISPLAY = {
+    correct: { label: "Suggest Fix", tableClass: "ai-badge-correct", kpiClass: "low" },
+    approve: { label: "Approve As-Is", tableClass: "ai-badge-approve", kpiClass: "high" },
+    uncertain: { label: "Uncertain", tableClass: "ai-badge-uncertain", kpiClass: "info" }
+  };
+
+  function getAiActionDisplay(action) {
+    return Object.prototype.hasOwnProperty.call(AI_ACTION_DISPLAY, action)
+      ? AI_ACTION_DISPLAY[action]
+      : AI_ACTION_DISPLAY.uncertain;
+  }
   const STATUS_BAR_COLORS = {
     corrected: "var(--status-corrected-bar)",
     ai: "var(--status-ai-bar)",
@@ -498,8 +509,14 @@
 
   // Bounded LRU cache for decoded PDF page images, keyed by page_number for the active document
   const pageImageCache = new Map();
+  const RE_SAFE_RASTER_DATA_URI = /^data:image\/(?:jpeg|jpg|png|webp);base64,\s*[A-Za-z0-9+/]/i;
+
+  function isSafeRasterImageDataUri(value) {
+    return typeof value === "string" && RE_SAFE_RASTER_DATA_URI.test(value);
+  }
 
   function getCachedPageImage(page, onLoad) {
+    if (!page || !isSafeRasterImageDataUri(page.image_data)) return null;
     const key = page.page_number;
     let img = pageImageCache.get(key);
     if (img) {
@@ -558,33 +575,34 @@
     applyZoomTransform();
   }
 
-  function drawPageCanvas(page, width, height, queryLower) {
-    const ctx = dom.pdfCanvas.getContext("2d");
-
-    if (page.image_data) {
-      const canvasKey = `${state.docLoadId}:${page.page_number}:${width}x${height}`;
-      const loadId = state.docLoadId;
-      const targetPageNum = page.page_number;
-      const cachedImg = getCachedPageImage(page, (loadedImg) => {
-        if (state.docLoadId !== loadId || state.currentPage !== targetPageNum) return;
+  function drawRasterPageCanvas(ctx, page, width, height) {
+    const canvasKey = `${state.docLoadId}:${page.page_number}:${width}x${height}`;
+    const loadId = state.docLoadId;
+    const targetPageNum = page.page_number;
+    const cachedImg = getCachedPageImage(page, (loadedImg) => {
+      if (state.docLoadId !== loadId || state.currentPage !== targetPageNum) return;
+      ctx.clearRect(0, 0, width, height);
+      ctx.drawImage(loadedImg, 0, 0, width, height);
+      paintedCanvasKey = canvasKey;
+    });
+    if (!cachedImg) {
+      paintedCanvasKey = null;
+      return;
+    }
+    if (cachedImg.complete && cachedImg.naturalWidth > 0) {
+      if (paintedCanvasKey !== canvasKey) {
         ctx.clearRect(0, 0, width, height);
-        ctx.drawImage(loadedImg, 0, 0, width, height);
+        ctx.drawImage(cachedImg, 0, 0, width, height);
         paintedCanvasKey = canvasKey;
-      });
-      if (cachedImg.complete && cachedImg.naturalWidth > 0) {
-        if (paintedCanvasKey !== canvasKey) {
-          ctx.clearRect(0, 0, width, height);
-          ctx.drawImage(cachedImg, 0, 0, width, height);
-          paintedCanvasKey = canvasKey;
-        }
-      } else {
-        ctx.fillStyle = "#ffffff";
-        ctx.fillRect(0, 0, width, height);
-        paintedCanvasKey = null;
       }
       return;
     }
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, width, height);
+    paintedCanvasKey = null;
+  }
 
+  function drawSyntheticPageCanvas(ctx, page, width, height, queryLower) {
     paintedCanvasKey = null;
     const isMonospace = page.page_type === "ocr" || width < NARROW_OCR_PAGE_WIDTH;
     ctx.fillStyle = isMonospace ? "#fcfbfa" : "#ffffff";
@@ -619,6 +637,15 @@
       }
       ctx.fillText(w.word, box.x0, box.bottom - 2);
     });
+  }
+
+  function drawPageCanvas(page, width, height, queryLower) {
+    const ctx = dom.pdfCanvas.getContext("2d");
+    if (isSafeRasterImageDataUri(page.image_data)) {
+      drawRasterPageCanvas(ctx, page, width, height);
+    } else {
+      drawSyntheticPageCanvas(ctx, page, width, height, queryLower);
+    }
   }
 
   function renderVisualPage() {
@@ -791,12 +818,7 @@
     const rows = [];
     suggestions.forEach((s, idx) => {
       const tr = document.createElement("tr");
-      const badgeClass = s.action === "correct"
-        ? "ai-badge-correct"
-        : (s.action === "approve" ? "ai-badge-approve" : "ai-badge-uncertain");
-      const actionLabel = s.action === "correct"
-        ? "Suggest Fix"
-        : (s.action === "approve" ? "Approve As-Is" : "Uncertain");
+      const { tableClass: badgeClass, label: actionLabel } = getAiActionDisplay(s.action);
       const confVal = typeof s.confidence === "number" && Number.isFinite(s.confidence) ? s.confidence : 0.7;
 
       tr.innerHTML = `
@@ -821,7 +843,7 @@
 
   function renderInspectorPatch(pageNum, wordIndex, page, item) {
     if (!dom.inspPatchContainer) return;
-    if (!page.image_data || !item.bbox) {
+    if (!isSafeRasterImageDataUri(page.image_data) || !item.bbox) {
       dom.inspPatchContainer.style.display = "none";
       return;
     }
@@ -909,12 +931,7 @@
     }
   }
 
-  function applyCorrection() {
-    const sel = getSelectedWord();
-    if (!sel) return;
-    const newText = dom.inspEditInput.value.trim();
-    if (!newText) return;
-
+  function commitHumanWordEdit(sel, newText) {
     pushHistorySnapshot();
     if (sel.word.original_word === undefined && newText !== sel.word.word) {
       sel.word.original_word = sel.word.word;
@@ -922,7 +939,16 @@
     sel.word.word = newText;
     sel.word.confidence = 1.0;
     sel.word.human_corrected = true;
+  }
 
+  function applyCorrection() {
+    if (!dom.inspEditInput) return;
+    const sel = getSelectedWord();
+    if (!sel) return;
+    const newText = dom.inspEditInput.value.trim();
+    if (!newText) return;
+
+    commitHumanWordEdit(sel, newText);
     refreshWorkspace({ rebuildText: true, dirtyPageNum: sel.pageNum });
     selectWord(sel.pageNum, sel.wordIndex, { skipRender: true });
   }
@@ -1100,10 +1126,10 @@
 
     const contentParts = json?.candidates?.[0]?.content?.parts || [];
     const nonThoughtParts = contentParts.filter(p => p && !p.thought && typeof p.text === "string" && p.text.trim());
-    const fallbackParts = contentParts.filter(p => p && typeof p.text === "string" && p.text.trim());
-    const rawText = nonThoughtParts.length
-      ? nonThoughtParts[nonThoughtParts.length - 1].text
-      : (fallbackParts.length ? fallbackParts[fallbackParts.length - 1].text : "[]");
+    const chosenParts = nonThoughtParts.length
+      ? nonThoughtParts
+      : contentParts.filter(p => p && typeof p.text === "string" && p.text.trim());
+    const rawText = chosenParts.length ? chosenParts[chosenParts.length - 1].text : "[]";
 
     return extractJsonFromModelText(rawText, { expectArray });
   }
@@ -1114,7 +1140,7 @@
   function cropWordImage(pageNum, bbox, padding = 4) {
     if (!bbox) return null;
     const page = state.data.pages[pageNum - 1];
-    if (!page || !page.image_data) return null;
+    if (!page || !isSafeRasterImageDataUri(page.image_data)) return null;
 
     const cachedImg = pageImageCache.get(page.page_number);
     if (!cachedImg || !cachedImg.complete || !cachedImg.naturalWidth) {
@@ -1186,10 +1212,7 @@
   const RE_NUMERIC_COMMA = /^\d+,\d+$/;
   const RE_ILLEGIBLE_SCRIBBLE = /^[^a-zA-Z0-9]{3,}$/;
 
-  // Rule-based OCR correction heuristic for offline mode or fallback
-  function applyHeuristicOcrFix(word, context) {
-    const ctx = context || "";
-
+  function applyFormArtifactHeuristic(word) {
     // Comb box vertical divider ticks (e.g. '|Smith|', '|Smith', 'Smith|', '|1042')
     const combStripped = word.replace(RE_COMB_EDGE, "");
     if (combStripped !== word && combStripped.length > 0) {
@@ -1237,6 +1260,10 @@
       };
     }
 
+    return null;
+  }
+
+  function applyOcrTokenHeuristic(word, ctx, isBalanced) {
     // Exact dictionary rules for common OCR misrecognitions
     if (Object.prototype.hasOwnProperty.call(EXACT_OCR_CORRECTIONS, word)) {
       const exact = EXACT_OCR_CORRECTIONS[word];
@@ -1281,7 +1308,6 @@
     }
 
     // Unmatched stray closing parentheses or brackets
-    const isBalanced = (word.startsWith("(") && word.endsWith(")")) || (word.startsWith("[") && word.endsWith("]"));
     if (!isBalanced && (word.endsWith(")") || word.endsWith("),") || word.endsWith(").") || word.endsWith("]")) && !ctx.includes("(") && !ctx.includes("[")) {
       const cleanedPunct = word.replace(RE_UNMATCHED_BRACKET, "");
       if (cleanedPunct !== word && cleanedPunct.length > 0) {
@@ -1294,7 +1320,10 @@
       return { action: "correct", suggested_word: word.slice(0, -1), reason: `Trailing punctuation comma stripped from '${word}'.` };
     }
 
-    // Legitimate domain words and formatting
+    return null;
+  }
+
+  function classifyApprovedOrIllegible(word, isBalanced) {
     if (word.startsWith("***") || word.startsWith("---") || word.startsWith("===")) {
       return { action: "approve", suggested_word: word, reason: "Valid decorative receipt boundary delimiter line." };
     }
@@ -1304,12 +1333,22 @@
     if (isBalanced) {
       return { action: "approve", suggested_word: word, reason: "Balanced parenthetical specification approved as-is." };
     }
-
     if (RE_ILLEGIBLE_SCRIBBLE.test(word)) {
       return { action: "uncertain", suggested_word: word, reason: "Indecipherable ink scribble flagged for human verification." };
     }
-
     return { action: "approve", suggested_word: word, reason: "Confirmed valid token spelling within line sentence context." };
+  }
+
+  // Rule-based OCR correction heuristic for offline mode or fallback
+  function applyHeuristicOcrFix(word, context) {
+    const formFix = applyFormArtifactHeuristic(word);
+    if (formFix) return formFix;
+
+    const isBalanced = (word.startsWith("(") && word.endsWith(")")) || (word.startsWith("[") && word.endsWith("]"));
+    const tokenFix = applyOcrTokenHeuristic(word, context || "", isBalanced);
+    if (tokenFix) return tokenFix;
+
+    return classifyApprovedOrIllegible(word, isBalanced);
   }
 
   const OCR_CORRECTION_RULES = `1. Punctuation & Noise Artifacts (action: "correct"):
@@ -1442,6 +1481,34 @@ Return a single JSON object:
     });
   }
 
+  function runLocalHeuristicBatch(list) {
+    return list.map(item => Object.assign(
+      { index: item.index, original_word: item.original_word },
+      applyHeuristicOcrFix(item.original_word, item.surrounding_context)
+    ));
+  }
+
+  function isSelectionStillActive(runDocId, pageNum, wordIndex) {
+    return Boolean(
+      state.docLoadId === runDocId &&
+      state.selectedWordRef &&
+      state.selectedWordRef.pageNum === pageNum &&
+      state.selectedWordRef.wordIndex === wordIndex
+    );
+  }
+
+  function renderSingleAiSuggestionBox(suggestion) {
+    if (!dom.inspAiSuggestionBox) return;
+    dom.inspAiSuggestionBox.style.display = "flex";
+    if (dom.inspAiActionBadge) {
+      const display = getAiActionDisplay(suggestion.action);
+      dom.inspAiActionBadge.textContent = display.label;
+      dom.inspAiActionBadge.className = `kpi-badge ${display.kpiClass}`;
+    }
+    if (dom.inspAiSuggestedWord) dom.inspAiSuggestedWord.textContent = suggestion.suggested_word;
+    if (dom.inspAiReason) dom.inspAiReason.textContent = suggestion.reason;
+  }
+
   async function runBatchAiReview() {
     if (state.isBatchAiRunning) return;
     const useLiveApi = Boolean(state.geminiApiKey);
@@ -1464,7 +1531,7 @@ Return a single JSON object:
     try {
       const rawResults = useLiveApi
         ? await callGeminiApi(buildBatchCorrectionParts(list), { expectArray: true })
-        : list.map(item => Object.assign({ index: item.index, original_word: item.original_word }, applyHeuristicOcrFix(item.original_word, item.surrounding_context)));
+        : runLocalHeuristicBatch(list);
 
       if (state.docLoadId !== runDocId) return;
       const suggestions = normalizeBatchSuggestions(list, mapping, rawResults);
@@ -1508,29 +1575,11 @@ Return a single JSON object:
       const raw = state.geminiApiKey
         ? await callGeminiApi(buildSingleWordCorrectionParts(w, pageNum, ctx), { expectArray: false })
         : applyHeuristicOcrFix(w.word, ctx);
-      if (
-        state.docLoadId !== runDocId ||
-        !state.selectedWordRef ||
-        state.selectedWordRef.pageNum !== pageNum ||
-        state.selectedWordRef.wordIndex !== wordIndex
-      ) {
-        return;
-      }
+      if (!isSelectionStillActive(runDocId, pageNum, wordIndex)) return;
+
       const normalized = normalizeAiResult(Array.isArray(raw) ? raw[0] : raw, w.word, "Audited by Gemini.");
       state.activeSingleAiSuggestion = Object.assign({ pageNum, wordIndex }, normalized);
-
-      if (dom.inspAiSuggestionBox) {
-        dom.inspAiSuggestionBox.style.display = "flex";
-        if (dom.inspAiActionBadge) {
-          const act = state.activeSingleAiSuggestion.action;
-          dom.inspAiActionBadge.textContent = act === "correct"
-            ? "Suggest Fix"
-            : (act === "approve" ? "Approve As-Is" : "Uncertain");
-          dom.inspAiActionBadge.className = `kpi-badge ${act === "correct" ? "low" : (act === "approve" ? "high" : "info")}`;
-        }
-        if (dom.inspAiSuggestedWord) dom.inspAiSuggestedWord.textContent = state.activeSingleAiSuggestion.suggested_word;
-        if (dom.inspAiReason) dom.inspAiReason.textContent = state.activeSingleAiSuggestion.reason;
-      }
+      renderSingleAiSuggestionBox(state.activeSingleAiSuggestion);
     } catch (err) {
       showToast("AI Suggestion error: " + err.message, "error");
     } finally {
@@ -1575,6 +1624,15 @@ Return a single JSON object:
     refreshWorkspace({ rebuildText: true, dirtyPageNum: pageNum });
     selectWord(pageNum, wordIndex, { skipRender: true });
     showToast(`Accepted Gemini recommendation for "${w.word || w.original_word}"`);
+  }
+
+  function jumpToAiSuggestion(idx) {
+    const s = state.aiSuggestions[idx];
+    const targetIdx = getSuggestionWordIndex(s);
+    if (s && typeof targetIdx === "number" && targetIdx >= 0) {
+      state.currentPage = s.page;
+      selectWord(s.page, targetIdx);
+    }
   }
 
   function applySingleAiSuggestion(idx) {
@@ -1771,13 +1829,7 @@ Return a single JSON object:
     const inputVal = dom.inspEditInput.value.trim();
     if (!inputVal || inputVal === sel.word.word) return false;
 
-    pushHistorySnapshot();
-    if (sel.word.original_word === undefined) {
-      sel.word.original_word = sel.word.word;
-    }
-    sel.word.word = inputVal;
-    sel.word.confidence = 1.0;
-    sel.word.human_corrected = true;
+    commitHumanWordEdit(sel, inputVal);
     rebuildFullText(sel.pageNum);
     return true;
   }
@@ -2064,16 +2116,8 @@ Return a single JSON object:
         const idx = parseInt(btn.getAttribute("data-index"), 10);
         if (!Number.isFinite(idx)) return;
         const action = btn.getAttribute("data-ai-action");
-        if (action === "apply") {
-          applySingleAiSuggestion(idx);
-        } else if (action === "jump") {
-          const s = state.aiSuggestions[idx];
-          const targetIdx = getSuggestionWordIndex(s);
-          if (s && typeof targetIdx === "number" && targetIdx >= 0) {
-            state.currentPage = s.page;
-            selectWord(s.page, targetIdx);
-          }
-        }
+        if (action === "apply") applySingleAiSuggestion(idx);
+        else if (action === "jump") jumpToAiSuggestion(idx);
       });
     }
   }
@@ -2103,6 +2147,23 @@ Return a single JSON object:
     if (dom.btnClearAiSuggestions) dom.btnClearAiSuggestions.addEventListener("click", clearAiSuggestions);
   }
 
+  function handleGlobalKeydown(e) {
+    if (e.key === "Escape") {
+      if (dom.geminiSettingsModal && dom.geminiSettingsModal.classList.contains("open")) {
+        closeGeminiSettingsModal();
+      } else if (dom.jsonModal && dom.jsonModal.classList.contains("open")) {
+        closeJsonModal();
+      }
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z") {
+      const tag = document.activeElement && document.activeElement.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA") return;
+      e.preventDefault();
+      undoLastAction();
+    }
+  }
+
   function registerModalAndFileEvents() {
     if (dom.btnGeminiSettings) dom.btnGeminiSettings.addEventListener("click", openGeminiSettingsModal);
     if (dom.closeSettingsModalBtn) dom.closeSettingsModalBtn.addEventListener("click", closeGeminiSettingsModal);
@@ -2126,24 +2187,7 @@ Return a single JSON object:
     }
     if (dom.fileInput) dom.fileInput.addEventListener("change", handleFileSelect);
     if (dom.undoBtn) dom.undoBtn.addEventListener("click", undoLastAction);
-    document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape") {
-        if (dom.geminiSettingsModal && dom.geminiSettingsModal.classList.contains("open")) {
-          closeGeminiSettingsModal();
-          return;
-        }
-        if (dom.jsonModal && dom.jsonModal.classList.contains("open")) {
-          closeJsonModal();
-          return;
-        }
-      }
-      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z") {
-        const tag = document.activeElement && document.activeElement.tagName;
-        if (tag === "INPUT" || tag === "TEXTAREA") return;
-        e.preventDefault();
-        undoLastAction();
-      }
-    });
+    document.addEventListener("keydown", handleGlobalKeydown);
 
     if (dom.exportJsonBtn) dom.exportJsonBtn.addEventListener("click", exportJson);
     if (dom.downloadJsonTabBtn) dom.downloadJsonTabBtn.addEventListener("click", exportJson);

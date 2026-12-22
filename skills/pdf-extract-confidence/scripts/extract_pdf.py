@@ -10,7 +10,6 @@ for both direct full-text consumption and confidence auditing.
 from __future__ import annotations
 
 import argparse
-import base64
 import contextlib
 import csv
 from datetime import datetime, timezone
@@ -30,12 +29,19 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import pdfplumber
 
+if __package__:
+    from . import _common
+else:
+    import _common
+
+# Preserved for direct test imports (tests/test_extractor.py).
+_write_stdout_utf8 = _common.write_stdout_utf8
+
 logger = logging.getLogger("pdf_confidence_extractor")
 
 _VALID_PAGE_TYPES = frozenset({"digital", "ocr", "hybrid", "empty"})
 _VALID_EXTRACTION_MODES = frozenset({"auto", "digital", "ocr"})
 _VALID_WORD_SOURCES = frozenset({"digital", "ocr", "cloud_docai", "cloud_textract"})
-_VALID_LLM_ACTIONS = frozenset({"correct", "approve", "uncertain"})
 _BBOX_KEYS = frozenset({"x0", "top", "x1", "bottom"})
 _OCR_SPECIAL_CHARS = frozenset("*#()")
 _ANOMALY_RE = re.compile(r"[\ufffd\x00-\x08\x0b\x0c\x0e-\x1f\ue000-\uf8ff]")
@@ -58,28 +64,9 @@ _CONF_OCR_SPECIAL_CHAR = 0.81
 _CONF_OCR_CLEAN = 0.98
 
 
-def _is_int(value: Any) -> bool:
-    return isinstance(value, int) and not isinstance(value, bool)
-
-
-def _is_finite_number(value: Any) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
-
-
-def _is_unit_float(value: Any) -> bool:
-    return _is_finite_number(value) and 0.0 <= value <= 1.0
-
-
-def _validate_threshold(value: float) -> float:
-    """Validate that a confidence threshold is a finite float in [0.0, 1.0]."""
-    if not _is_unit_float(value):
-        raise ValueError(f"threshold must be a finite number in [0.0, 1.0], got {value!r}")
-    return round(float(value), 4)
-
-
 def _validate_dpi(value: int) -> int:
     """Validate that OCR rasterization DPI is an integer in [1, 600]."""
-    if not _is_int(value) or not (1 <= value <= 600):
+    if not _common.is_int(value) or not (1 <= value <= 600):
         raise ValueError(f"dpi must be an integer in [1, 600], got {value!r}")
     return value
 
@@ -93,45 +80,6 @@ def _serialize_js_json(data: Dict[str, Any]) -> str:
     """Serialize data as compact JSON safe for embedding inside HTML <script> tags."""
     raw = json.dumps(data, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
     return _escape_js_json(raw)
-
-
-def _write_stdout_utf8(text: str) -> None:
-    """Write UTF-8 text to stdout safely across platforms (including Windows cp1252)."""
-    if hasattr(sys.stdout, "reconfigure"):
-        try:
-            sys.stdout.reconfigure(encoding="utf-8")
-        except Exception:
-            pass
-    try:
-        sys.stdout.write(text + "\n")
-        sys.stdout.flush()
-    except UnicodeEncodeError:
-        if hasattr(sys.stdout, "buffer"):
-            sys.stdout.buffer.write((text + "\n").encode("utf-8", errors="replace"))
-            sys.stdout.buffer.flush()
-        else:
-            sys.stdout.write(text.encode("ascii", errors="backslashreplace").decode("ascii") + "\n")
-            sys.stdout.flush()
-
-
-def _atomic_write_text(dest: Path, content: str) -> None:
-    """Atomically write UTF-8 text to dest via a same-directory temp file and os.replace."""
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path: Optional[str] = None
-    try:
-        with tempfile.NamedTemporaryFile(
-            mode="w", encoding="utf-8", dir=dest.parent, prefix=f".{dest.name}.", suffix=".tmp", delete=False
-        ) as tmp_f:
-            tmp_path = tmp_f.name
-            tmp_f.write(content)
-        os.replace(tmp_path, dest)
-    except Exception:
-        if tmp_path:
-            try:
-                os.unlink(tmp_path)
-            except OSError:
-                pass
-        raise
 
 
 class WordBox:
@@ -243,7 +191,7 @@ class DocumentExtractionResult:
         self.filename = filename
         self.extraction_engine = extraction_engine
         self.pages = pages
-        self.low_confidence_threshold = _validate_threshold(low_confidence_threshold)
+        self.low_confidence_threshold = _common.validate_threshold(low_confidence_threshold)
         self.timestamp_utc = datetime.now(timezone.utc).isoformat()
 
         total_words = 0
@@ -311,19 +259,10 @@ class PDFConfidenceExtractor:
         tesseract_cmd: Optional[str] = None,
         dpi: int = 200,
     ):
-        self.default_threshold = _validate_threshold(default_threshold)
+        self.default_threshold = _common.validate_threshold(default_threshold)
         self.dpi = _validate_dpi(dpi)
-        if tesseract_cmd is not None:
-            if not isinstance(tesseract_cmd, str) or not tesseract_cmd.strip():
-                raise ValueError("tesseract_cmd must not be empty")
-            self.tesseract_cmd: Optional[str] = tesseract_cmd.strip()
-        elif "TESSERACT_CMD" in os.environ:
-            env_cmd = os.environ["TESSERACT_CMD"].strip()
-            if not env_cmd:
-                raise ValueError("TESSERACT_CMD environment variable is set but empty")
-            self.tesseract_cmd = env_cmd
-        else:
-            self.tesseract_cmd = self._find_tesseract()
+        resolved_cmd = _common.resolve_optional_str(tesseract_cmd, "tesseract_cmd", ("TESSERACT_CMD",))
+        self.tesseract_cmd: Optional[str] = resolved_cmd if resolved_cmd is not None else self._find_tesseract()
         # Tri-state cache: None = uninitialized, False = unavailable/disabled, object = RapidOCR instance
         self._rapidocr_engine: Any = None
 
@@ -450,17 +389,21 @@ class PDFConfidenceExtractor:
         )
 
     @staticmethod
+    def _close_if_closable(obj: Any) -> None:
+        if obj is not None and hasattr(obj, "close"):
+            obj.close()
+
+    @staticmethod
     def _encode_pil_jpeg_data_uri(pil_img: Any, quality: int = 80) -> str:
-        needs_convert = getattr(pil_img, "mode", "RGB") != "RGB"
-        rgb_img = pil_img.convert("RGB") if needs_convert else pil_img
+        b64_str = _common.pil_to_jpeg_b64(pil_img, quality=quality, allowed_modes=("RGB",))
+        return f"data:image/jpeg;base64,{b64_str}"
+
+    @classmethod
+    def _encode_and_close_pil(cls, pil_img: Any, quality: int = 80) -> str:
         try:
-            buf = io.BytesIO()
-            rgb_img.save(buf, format="JPEG", quality=quality)
-            b64_str = base64.b64encode(buf.getbuffer()).decode("ascii")
-            return f"data:image/jpeg;base64,{b64_str}"
+            return cls._encode_pil_jpeg_data_uri(pil_img, quality=quality)
         finally:
-            if needs_convert and hasattr(rgb_img, "close"):
-                rgb_img.close()
+            cls._close_if_closable(pil_img)
 
     @staticmethod
     def _render_page_pil(
@@ -482,6 +425,54 @@ class PDFConfidenceExtractor:
             if hasattr(bitmap, "close"):
                 stack.callback(bitmap.close)
             return bitmap.to_pil()
+
+    @staticmethod
+    def _parse_tesseract_tsv(
+        tsv_output: str, scale_x: float, scale_y: float
+    ) -> Tuple[List[WordConfidenceItem], str]:
+        reader = csv.reader(io.StringIO(tsv_output), delimiter="\t", quoting=csv.QUOTE_NONE)
+        header = next(reader, None)
+        if not header:
+            return [], ""
+        col_idx = {name: idx for idx, name in enumerate(header)}
+        required_cols = ("conf", "text", "left", "top", "width", "height")
+        if not all(c in col_idx for c in required_cols):
+            return [], ""
+        i_conf, i_text, i_left, i_top, i_width, i_height = (col_idx[c] for c in required_cols)
+        min_cols = max(i_conf, i_text, i_left, i_top, i_width, i_height) + 1
+
+        words: List[WordConfidenceItem] = []
+        text_tokens: List[str] = []
+        for row in reader:
+            if len(row) < min_cols:
+                continue
+            conf_str = row[i_conf].strip()
+            text_val = row[i_text].strip()
+            if not text_val or conf_str == "-1":
+                continue
+            try:
+                conf_val = float(conf_str)
+                raw_left = float(row[i_left])
+                raw_top = float(row[i_top])
+                raw_w = float(row[i_width])
+                raw_h = float(row[i_height])
+            except ValueError:
+                continue
+            if not all(math.isfinite(v) for v in (conf_val, raw_left, raw_top, raw_w, raw_h)) or conf_val < 0:
+                continue
+
+            left = raw_left * scale_x
+            top = raw_top * scale_y
+            words.append(
+                WordConfidenceItem(
+                    word=text_val,
+                    confidence=round(conf_val / 100.0, 4),
+                    source="ocr",
+                    bbox=WordBox(x0=left, top=top, x1=left + raw_w * scale_x, bottom=top + raw_h * scale_y),
+                )
+            )
+            text_tokens.append(text_val)
+        return words, " ".join(text_tokens)
 
     def _ocr_with_tesseract(
         self, pil_image: Any, width: float, height: float, page_number: int
@@ -505,54 +496,11 @@ class PDFConfidenceExtractor:
             )
             if pil_image.width <= 0 or pil_image.height <= 0:
                 return [], ""
-            scale_x = width / pil_image.width
-            scale_y = height / pil_image.height
-            words: List[WordConfidenceItem] = []
-            text_tokens: List[str] = []
-
-            reader = csv.reader(io.StringIO(res.stdout), delimiter="\t", quoting=csv.QUOTE_NONE)
-            header = next(reader, None)
-            if not header:
-                return [], ""
-            col_idx = {name: idx for idx, name in enumerate(header)}
-            required_cols = ("conf", "text", "left", "top", "width", "height")
-            if not all(c in col_idx for c in required_cols):
-                return [], ""
-            i_conf, i_text, i_left, i_top, i_width, i_height = (col_idx[c] for c in required_cols)
-            min_cols = max(i_conf, i_text, i_left, i_top, i_width, i_height) + 1
-
-            for row in reader:
-                if len(row) < min_cols:
-                    continue
-                conf_str = row[i_conf].strip()
-                text_val = row[i_text].strip()
-                if not text_val or conf_str == "-1":
-                    continue
-                try:
-                    conf_val = float(conf_str)
-                    raw_left = float(row[i_left])
-                    raw_top = float(row[i_top])
-                    raw_w = float(row[i_width])
-                    raw_h = float(row[i_height])
-                except ValueError:
-                    continue
-                if not all(math.isfinite(v) for v in (conf_val, raw_left, raw_top, raw_w, raw_h)) or conf_val < 0:
-                    continue
-
-                left = raw_left * scale_x
-                top = raw_top * scale_y
-                box_w = raw_w * scale_x
-                box_h = raw_h * scale_y
-                words.append(
-                    WordConfidenceItem(
-                        word=text_val,
-                        confidence=round(conf_val / 100.0, 4),
-                        source="ocr",
-                        bbox=WordBox(x0=left, top=top, x1=left + box_w, bottom=top + box_h),
-                    )
-                )
-                text_tokens.append(text_val)
-            return words, " ".join(text_tokens)
+            return self._parse_tesseract_tsv(
+                res.stdout,
+                width / pil_image.width,
+                height / pil_image.height,
+            )
         except Exception as ex:
             logger.warning("Tesseract OCR execution encountered an error on page %d: %s", page_number, ex)
             return [], ""
@@ -696,8 +644,7 @@ class PDFConfidenceExtractor:
             )
             return PageExtractionResult(page_number, "ocr", width, height, placeholder_text, []), pil_image
         except Exception:
-            if pil_image is not None and hasattr(pil_image, "close"):
-                pil_image.close()
+            self._close_if_closable(pil_image)
             raise
 
     def extract_ocr_page(
@@ -712,8 +659,7 @@ class PDFConfidenceExtractor:
         Supports Tesseract OCR (primary) and RapidOCR (pure-Python ONNX fallback).
         """
         result, pil_image = self._extract_ocr_page_with_pil(page, page_number, pdf_path, pdfium_doc=pdfium_doc)
-        if pil_image is not None and hasattr(pil_image, "close"):
-            pil_image.close()
+        self._close_if_closable(pil_image)
         return result
 
     def _encode_pre_rendered_preview(
@@ -723,8 +669,6 @@ class PDFConfidenceExtractor:
         scale: float,
     ) -> Optional[str]:
         try:
-            resized_img = None
-            target_img = pre_rendered_pil
             if page is not None:
                 target_w = max(1, int(round(float(page.width) * scale)))
                 target_h = max(1, int(round(float(page.height) * scale)))
@@ -732,12 +676,8 @@ class PDFConfidenceExtractor:
                     from PIL import Image
 
                     resized_img = pre_rendered_pil.resize((target_w, target_h), Image.Resampling.BILINEAR)
-                    target_img = resized_img
-            try:
-                return self._encode_pil_jpeg_data_uri(target_img)
-            finally:
-                if resized_img is not None and hasattr(resized_img, "close"):
-                    resized_img.close()
+                    return self._encode_and_close_pil(resized_img)
+            return self._encode_pil_jpeg_data_uri(pre_rendered_pil)
         except Exception:
             return None
 
@@ -758,30 +698,19 @@ class PDFConfidenceExtractor:
 
         try:
             pil_img = self._render_page_pil(pdf_path, page_number, scale, pdfium_doc=pdfium_doc)
-            try:
-                return self._encode_pil_jpeg_data_uri(pil_img)
-            finally:
-                if hasattr(pil_img, "close"):
-                    pil_img.close()
+            return self._encode_and_close_pil(pil_img)
         except Exception:
             pass
 
         resolution = max(1, int(round(_PDF_POINTS_PER_INCH * scale)))
         try:
-            if page is not None:
-                orig = page.to_image(resolution=resolution).original
-                try:
-                    return self._encode_pil_jpeg_data_uri(orig)
-                finally:
-                    if hasattr(orig, "close"):
-                        orig.close()
-            with pdfplumber.open(pdf_path) as pdf:
-                orig = pdf.pages[page_number - 1].to_image(resolution=resolution).original
-                try:
-                    return self._encode_pil_jpeg_data_uri(orig)
-                finally:
-                    if hasattr(orig, "close"):
-                        orig.close()
+            with contextlib.ExitStack() as stack:
+                target_page = page
+                if target_page is None:
+                    pdf = stack.enter_context(pdfplumber.open(pdf_path))
+                    target_page = pdf.pages[page_number - 1]
+                orig = target_page.to_image(resolution=resolution).original
+                return self._encode_and_close_pil(orig)
         except Exception:
             return None
 
@@ -838,7 +767,7 @@ class PDFConfidenceExtractor:
         if not path.is_file():
             raise ValueError(f"Input path is not a file: {path}")
 
-        confidence_threshold = _validate_threshold(threshold) if threshold is not None else self.default_threshold
+        confidence_threshold = _common.validate_threshold(threshold) if threshold is not None else self.default_threshold
         pages_result: List[PageExtractionResult] = []
         path_str = str(path)
 
@@ -863,8 +792,7 @@ class PDFConfidenceExtractor:
                             pre_rendered_pil=pre_pil,
                         )
                     finally:
-                        if pre_pil is not None and hasattr(pre_pil, "close"):
-                            pre_pil.close()
+                        self._close_if_closable(pre_pil)
                         if hasattr(page, "flush_cache"):
                             page.flush_cache()
 
@@ -935,7 +863,7 @@ def _validate_bbox(bbox: Any, label: str) -> Optional[str]:
     if err:
         return err
     for coord in _BBOX_KEYS:
-        if not _is_finite_number(bbox[coord]):
+        if not _common.is_finite_number(bbox[coord]):
             return f"{label} 'bbox.{coord}' must be a finite number"
     return None
 
@@ -975,10 +903,10 @@ def _validate_metadata(meta: Any) -> Optional[str]:
         "total_pages", "total_words", "low_confidence_count",
         "human_corrections_count", "llm_corrections_count", "llm_approved_count", "thinking_budget",
     ):
-        if int_key in meta and (not _is_int(meta[int_key]) or meta[int_key] < 0):
+        if int_key in meta and (not _common.is_int(meta[int_key]) or meta[int_key] < 0):
             return f"metadata.{int_key} must be an integer >= 0"
     for unit_key in ("mean_confidence", "min_confidence", "low_confidence_threshold"):
-        if not _is_unit_float(meta[unit_key]):
+        if not _common.is_unit_float(meta[unit_key]):
             return f"metadata.{unit_key} out of range [0.0, 1.0]: {meta[unit_key]!r}"
     return None
 
@@ -990,14 +918,14 @@ def _validate_word(word: Any, page_number: int, w_idx: int) -> Optional[str]:
         return err
     if not isinstance(word["word"], str):
         return f"{label} 'word' must be a string"
-    if not _is_unit_float(word["confidence"]):
+    if not _common.is_unit_float(word["confidence"]):
         return f"{label} confidence out of range [0.0, 1.0]: {word['confidence']!r}"
     if word["source"] not in _VALID_WORD_SOURCES:
         return f"{label} invalid source: {word['source']!r}"
     bbox_err = _validate_bbox(word["bbox"], label)
     if bbox_err:
         return bbox_err
-    if "line_number" in word and (not _is_int(word["line_number"]) or word["line_number"] < 1):
+    if "line_number" in word and (not _common.is_int(word["line_number"]) or word["line_number"] < 1):
         return f"{label} 'line_number' must be an integer >= 1"
     for bool_key in ("human_corrected", "llm_corrected", "llm_approved"):
         if bool_key in word and not isinstance(word[bool_key], bool):
@@ -1012,16 +940,16 @@ def _validate_page(page: Any, p_idx: int) -> Optional[str]:
     err = _check_object_keys(page, _REQ_PAGE, _ALLOWED_PAGE, f"Page at index {p_idx}")
     if err:
         return err
-    if not _is_int(page["page_number"]) or page["page_number"] < 1:
+    if not _common.is_int(page["page_number"]) or page["page_number"] < 1:
         return f"Page at index {p_idx} 'page_number' must be an integer >= 1"
     p_num = page["page_number"]
     if page["page_type"] not in _VALID_PAGE_TYPES:
         return f"Page {p_num} invalid page_type: {page['page_type']!r}"
-    if not _is_finite_number(page["width"]) or not _is_finite_number(page["height"]):
+    if not _common.is_finite_number(page["width"]) or not _common.is_finite_number(page["height"]):
         return f"Page {p_num} dimensions must be finite numbers"
-    if not _is_int(page["word_count"]) or page["word_count"] < 0:
+    if not _common.is_int(page["word_count"]) or page["word_count"] < 0:
         return f"Page {p_num} 'word_count' must be an integer >= 0"
-    if not _is_unit_float(page["mean_confidence"]):
+    if not _common.is_unit_float(page["mean_confidence"]):
         return f"Page {p_num} 'mean_confidence' out of range [0.0, 1.0]"
     if not isinstance(page["text"], str):
         return f"Page {p_num} 'text' must be a string"
@@ -1044,11 +972,11 @@ def _validate_low_confidence_item(item: Any, idx: int) -> Optional[str]:
     for str_key in ("word", "source", "reason", "llm_suggestion", "llm_reason"):
         if str_key in item and not isinstance(item[str_key], str):
             return f"{label} '{str_key}' must be a string"
-    if not _is_unit_float(item["confidence"]):
+    if not _common.is_unit_float(item["confidence"]):
         return f"{label} confidence out of range [0.0, 1.0]"
-    if not _is_int(item["page"]) or item["page"] < 1:
+    if not _common.is_int(item["page"]) or item["page"] < 1:
         return f"{label} 'page' must be an integer >= 1"
-    if "llm_action" in item and item["llm_action"] not in _VALID_LLM_ACTIONS:
+    if "llm_action" in item and item["llm_action"] not in _common.VALID_LLM_ACTIONS:
         return f"{label} invalid llm_action: {item['llm_action']!r}"
     return _validate_bbox(item["bbox"], label)
 
@@ -1058,16 +986,16 @@ def _validate_llm_suggestion(sug: Any, idx: int) -> Optional[str]:
     err = _check_object_keys(sug, _REQ_SUG, _ALLOWED_SUG, label)
     if err:
         return err
-    if not _is_int(sug["page"]) or sug["page"] < 1:
+    if not _common.is_int(sug["page"]) or sug["page"] < 1:
         return f"{label} 'page' must be an integer >= 1"
-    if not _is_int(sug["word_index"]) or sug["word_index"] < 0:
+    if not _common.is_int(sug["word_index"]) or sug["word_index"] < 0:
         return f"{label} 'word_index' must be an integer >= 0"
     for str_key in ("original_word", "suggested_word", "reason", "verdict"):
         if str_key in sug and not isinstance(sug[str_key], str):
             return f"{label} '{str_key}' must be a string"
-    if sug["action"] not in _VALID_LLM_ACTIONS:
+    if sug["action"] not in _common.VALID_LLM_ACTIONS:
         return f"{label} invalid action: {sug['action']!r}"
-    if "confidence" in sug and not _is_finite_number(sug["confidence"]):
+    if "confidence" in sug and not _common.is_finite_number(sug["confidence"]):
         return f"{label} 'confidence' must be a finite number"
     if "form_artifacts_detected" in sug:
         fad = sug["form_artifacts_detected"]
@@ -1148,8 +1076,8 @@ def generate_html_dashboard(
         .replace('<script src="app.js"></script>', f"<script>\n{js_content_injected}\n</script>")
     )
 
-    out_path = Path(output_html_path).expanduser().resolve()
-    _atomic_write_text(out_path, html_bundled)
+    out_path = _common.normalize_output_path(output_html_path)
+    _common.atomic_write_text(out_path, html_bundled)
     return out_path
 
 
@@ -1254,21 +1182,21 @@ def _validate_cli_args(parser: argparse.ArgumentParser, args: argparse.Namespace
     if not args.input.strip():
         parser.error("--input must not be empty")
     try:
-        threshold = _validate_threshold(args.threshold)
+        threshold = _common.validate_threshold(args.threshold)
         dpi = _validate_dpi(args.dpi)
+        _common.validate_thinking_budget(args.thinking_budget)
     except ValueError as ex:
         parser.error(str(ex))
-    if not (0 <= args.thinking_budget <= 8192):
-        parser.error(f"--thinking-budget must be in range [0, 8192], got {args.thinking_budget}")
-    for flag, val in (
-        ("--output", args.output),
-        ("--html-output", args.html_output),
-        ("--tesseract-cmd", args.tesseract_cmd),
-        ("--gemini-api-key", args.gemini_api_key),
-        ("--llm-model", args.llm_model),
-    ):
-        if val is not None and not val.strip():
-            parser.error(f"{flag} must not be empty")
+    _common.validate_cli_non_empty_flags(
+        parser,
+        (
+            ("--output", args.output),
+            ("--html-output", args.html_output),
+            ("--tesseract-cmd", args.tesseract_cmd),
+            ("--gemini-api-key", args.gemini_api_key),
+            ("--llm-model", args.llm_model),
+        ),
+    )
     if args.llm_auto_apply and not args.llm_correct:
         parser.error("--llm-auto-apply requires --llm-correct")
     return threshold, dpi
@@ -1279,9 +1207,9 @@ def _run_llm_correction(
     args: argparse.Namespace,
     threshold: float,
 ) -> Dict[str, Any]:
-    try:
+    if __package__:
         from .llm_correction import GeminiWordCorrector
-    except ImportError:
+    else:
         from llm_correction import GeminiWordCorrector
 
     corrector = GeminiWordCorrector(
@@ -1295,6 +1223,51 @@ def _run_llm_correction(
     suggestions = corrector.correct_low_confidence_tokens(output_dict, threshold=threshold)
     logger.info("Agentic LLM generated %d word suggestions/approvals.", len(suggestions))
     return corrector.apply_suggestions(output_dict, suggestions, auto_apply_all=args.llm_auto_apply)
+
+
+def _write_cli_outputs(output_dict: Dict[str, Any], args: argparse.Namespace) -> None:
+    needs_json_str = args.output is not None or args.html_output is None or args.sync_ui
+    json_str = (
+        json.dumps(
+            output_dict,
+            indent=None if args.compact else 2,
+            separators=(",", ":") if args.compact else None,
+            ensure_ascii=False,
+            allow_nan=False,
+        )
+        if needs_json_str
+        else ""
+    )
+
+    if args.output is not None:
+        out_path = _common.normalize_output_path(args.output)
+        _common.atomic_write_text(out_path, json_str)
+        logger.info("Extraction successfully written to: %s", out_path)
+    elif args.html_output is None:
+        _common.write_stdout_utf8(json_str)
+
+    safe_js_payload: Optional[str] = None
+    if args.html_output is not None or args.sync_ui:
+        safe_js_payload = (
+            _escape_js_json(json_str)
+            if (args.compact and needs_json_str)
+            else _serialize_js_json(output_dict)
+        )
+
+    if args.html_output is not None:
+        dashboard_dest = _common.normalize_output_path(args.html_output)
+        dashboard_path = generate_html_dashboard(output_dict, dashboard_dest, _serialized_payload=safe_js_payload)
+        logger.info(
+            "Interactive HTML Dashboard generated for %s at: %s",
+            output_dict.get("metadata", {}).get("filename", "PDF"),
+            dashboard_path,
+        )
+
+    if args.sync_ui:
+        ui_dir = Path(__file__).resolve().parent.parent / "ui"
+        if ui_dir.exists():
+            _common.atomic_write_text(ui_dir / "latest_extraction.json", json_str)
+            _common.atomic_write_text(ui_dir / "latest_data.js", f"window.__LATEST_EXTRACTION_DATA__ = {safe_js_payload};\n")
 
 
 def main() -> int:
@@ -1334,45 +1307,8 @@ def main() -> int:
             return 2
         logger.info("Schema validation succeeded.")
 
-    needs_json_str = args.output is not None or args.html_output is None or args.sync_ui
-    json_str = (
-        json.dumps(
-            output_dict,
-            indent=None if args.compact else 2,
-            separators=(",", ":") if args.compact else None,
-            ensure_ascii=False,
-            allow_nan=False,
-        )
-        if needs_json_str
-        else ""
-    )
-
     try:
-        if args.output is not None:
-            out_path = Path(args.output).expanduser().resolve()
-            _atomic_write_text(out_path, json_str)
-            logger.info("Extraction successfully written to: %s", out_path)
-        elif args.html_output is None:
-            _write_stdout_utf8(json_str)
-
-        safe_js_payload: Optional[str] = None
-        if args.html_output is not None or args.sync_ui:
-            safe_js_payload = _escape_js_json(json_str) if (args.compact and needs_json_str) else _serialize_js_json(output_dict)
-
-        if args.html_output is not None:
-            dashboard_dest = Path(args.html_output).expanduser().resolve()
-            dashboard_path = generate_html_dashboard(output_dict, dashboard_dest, _serialized_payload=safe_js_payload)
-            logger.info(
-                "Interactive HTML Dashboard generated for %s at: %s",
-                output_dict.get("metadata", {}).get("filename", "PDF"),
-                dashboard_path,
-            )
-
-        if args.sync_ui:
-            ui_dir = Path(__file__).resolve().parent.parent / "ui"
-            if ui_dir.exists():
-                _atomic_write_text(ui_dir / "latest_extraction.json", json_str)
-                _atomic_write_text(ui_dir / "latest_data.js", f"window.__LATEST_EXTRACTION_DATA__ = {safe_js_payload};\n")
+        _write_cli_outputs(output_dict, args)
     except OSError as ex:
         logger.error("Failed to write output file: %s", ex)
         return 1

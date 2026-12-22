@@ -18,13 +18,10 @@ import base64
 import io
 import json
 import logging
-import math
-import os
 from pathlib import Path
 import re
 import sys
-import tempfile
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, NamedTuple, Optional, Tuple
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -32,9 +29,33 @@ import urllib.request
 import numpy as np
 from PIL import Image
 
+if __package__:
+    from . import _common
+else:
+    import _common
+
 logger = logging.getLogger("pdf_llm_corrector")
 
-_VALID_ACTIONS = frozenset({"correct", "approve", "uncertain"})
+_HeuristicOutcome = Tuple[str, str, str, str, List[str]]
+
+
+class _NormalizedSuggestion(NamedTuple):
+    schema_item: Dict[str, Any]
+    page_index: int
+    word_index: int
+    # None when raw suggested_word was non-string (do not overwrite); "" means intentional noise purge.
+    applied_word: Optional[str]
+
+
+class _PageRollup(NamedTuple):
+    word_count: int
+    sum_confidence: float
+    min_confidence: float
+    llm_corrected: int
+    llm_approved: int
+    low_confidence_words: List[Dict[str, Any]]
+
+
 _DEFAULT_VERDICT_BY_ACTION = {
     "correct": "correct_handwriting",
     "uncertain": "uncertain_illegible",
@@ -82,73 +103,6 @@ _COMB_TICK_CLEAR_GAP_PX = 6
 _DEFAULT_PAGE_WIDTH_PT = 612.0
 _DEFAULT_PAGE_HEIGHT_PT = 792.0
 DEFAULT_API_TIMEOUT_SEC = 45
-
-
-def _is_int(value: Any) -> bool:
-    return isinstance(value, int) and not isinstance(value, bool)
-
-
-def _is_finite_number(value: Any) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
-
-
-def _validate_threshold(value: Any) -> float:
-    """Validate that a confidence threshold is a finite number in [0.0, 1.0]."""
-    if not _is_finite_number(value) or not (0.0 <= float(value) <= 1.0):
-        raise ValueError(f"threshold must be a finite number in [0.0, 1.0], got {value!r}")
-    return round(float(value), 4)
-
-
-def _atomic_write_text(dest: Path, content: str) -> None:
-    """Atomically write UTF-8 text to dest via a same-directory temp file and os.replace."""
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path: Optional[str] = None
-    try:
-        with tempfile.NamedTemporaryFile(
-            mode="w", encoding="utf-8", dir=dest.parent, prefix=f".{dest.name}.", suffix=".tmp", delete=False
-        ) as tmp_f:
-            tmp_path = tmp_f.name
-            tmp_f.write(content)
-        os.replace(tmp_path, dest)
-    except Exception:
-        if tmp_path:
-            try:
-                os.unlink(tmp_path)
-            except OSError:
-                pass
-        raise
-
-
-def _resolve_optional_str(
-    value: Optional[str],
-    name: str,
-    env_vars: Tuple[str, ...],
-    default: Optional[str] = None,
-) -> Optional[str]:
-    """Resolve an explicit string argument or env var override, failing closed on empty values."""
-    if value is not None:
-        if not isinstance(value, str) or not value.strip():
-            raise ValueError(f"{name} must not be empty")
-        return value.strip()
-    for env_var in env_vars:
-        if env_var in os.environ:
-            env_val = os.environ[env_var].strip()
-            if not env_val:
-                raise ValueError(f"{env_var} environment variable is set but empty")
-            return env_val
-    return default
-
-
-def _pil_to_jpeg_b64(img: Image.Image, quality: int = 90) -> str:
-    needs_convert = img.mode not in ("RGB", "L")
-    target = img.convert("RGB") if needs_convert else img
-    try:
-        buf = io.BytesIO()
-        target.save(buf, format="JPEG", quality=quality)
-        return base64.b64encode(buf.getbuffer()).decode("ascii")
-    finally:
-        if needs_convert:
-            target.close()
 
 
 def _decode_data_uri_image(image_data_uri: str) -> Optional[Image.Image]:
@@ -201,25 +155,6 @@ def _extract_json_array(raw_text: str) -> List[Dict[str, Any]]:
     if last_valid is not None:
         return last_valid
     raise ValueError("Gemini response did not contain a valid JSON array of suggestion objects")
-
-
-def _write_stdout_utf8(text: str) -> None:
-    """Write UTF-8 text to stdout safely across platforms (including Windows cp1252)."""
-    if hasattr(sys.stdout, "reconfigure"):
-        try:
-            sys.stdout.reconfigure(encoding="utf-8")
-        except Exception:
-            pass
-    try:
-        sys.stdout.write(text + "\n")
-        sys.stdout.flush()
-    except UnicodeEncodeError:
-        if hasattr(sys.stdout, "buffer"):
-            sys.stdout.buffer.write((text + "\n").encode("utf-8", errors="replace"))
-            sys.stdout.buffer.flush()
-        else:
-            sys.stdout.write(text.encode("ascii", errors="backslashreplace").decode("ascii") + "\n")
-            sys.stdout.flush()
 
 
 class FormPatchPreprocessor:
@@ -362,6 +297,30 @@ class FormPatchPreprocessor:
         return Image.fromarray(clean_arr), artifacts
 
     @classmethod
+    def _encode_cropped_patch(
+        cls,
+        raw_crop: Image.Image,
+        *,
+        enable_preprocessing: bool,
+        encode_b64: bool,
+    ) -> Tuple[Optional[str], Optional[str], List[str]]:
+        if not enable_preprocessing:
+            raw_b64 = _common.pil_to_jpeg_b64(raw_crop, quality=90) if encode_b64 else None
+            return raw_b64, raw_b64, []
+        if not encode_b64:
+            _, artifacts = cls._suppress_form_artifacts_array(raw_crop)
+            return None, None, artifacts
+
+        raw_b64 = _common.pil_to_jpeg_b64(raw_crop, quality=90)
+        enhanced_crop, artifacts = cls.suppress_form_artifacts(raw_crop)
+        try:
+            enhanced_b64 = _common.pil_to_jpeg_b64(enhanced_crop, quality=90)
+        finally:
+            if enhanced_crop is not raw_crop:
+                enhanced_crop.close()
+        return raw_b64, enhanced_b64, artifacts
+
+    @classmethod
     def crop_dual_patch_from_image(
         cls,
         pil_img: Image.Image,
@@ -383,26 +342,15 @@ class FormPatchPreprocessor:
             top = max(0, int((bbox.get("top", 0) - padding) * scale_y))
             x1 = min(pil_img.width, int((bbox.get("x1", page_width) + padding) * scale_x))
             bottom = min(pil_img.height, int((bbox.get("bottom", page_height) + padding) * scale_y))
-
             if x1 <= x0 or bottom <= top:
                 return None, None, []
 
             with pil_img.crop((x0, top, x1, bottom)) as raw_crop:
-                raw_crop_b64 = _pil_to_jpeg_b64(raw_crop) if encode_b64 else None
-                if not enable_preprocessing:
-                    return raw_crop_b64, raw_crop_b64, []
-
-                if not encode_b64:
-                    _, artifacts = cls._suppress_form_artifacts_array(raw_crop)
-                    return None, None, artifacts
-
-                enhanced_crop, artifacts = cls.suppress_form_artifacts(raw_crop)
-                try:
-                    enhanced_crop_b64 = _pil_to_jpeg_b64(enhanced_crop)
-                finally:
-                    if enhanced_crop is not raw_crop:
-                        enhanced_crop.close()
-                return raw_crop_b64, enhanced_crop_b64, artifacts
+                return cls._encode_cropped_patch(
+                    raw_crop,
+                    enable_preprocessing=enable_preprocessing,
+                    encode_b64=encode_b64,
+                )
         except Exception as ex:
             logger.debug("Could not crop dual word image patches: %s", ex)
             return None, None, []
@@ -456,20 +404,17 @@ class GeminiWordCorrector:
         preprocess_patches: bool = True,
         adversarial_judge: bool = True,
     ):
-        self.api_key: Optional[str] = _resolve_optional_str(
+        self.api_key: Optional[str] = _common.resolve_optional_str(
             api_key, "api_key", ("GEMINI_API_KEY", "GOOGLE_API_KEY"), default=None
         )
-        resolved_model = _resolve_optional_str(
+        resolved_model = _common.resolve_optional_str(
             model, "model", ("GEMINI_MODEL",), default=self.DEFAULT_MODEL
         )
         assert resolved_model is not None
         self.model: str = resolved_model
 
-        if not _is_int(thinking_budget) or not (0 <= thinking_budget <= 8192):
-            raise ValueError(f"thinking_budget must be an integer in [0, 8192], got {thinking_budget!r}")
-
+        self.thinking_budget = _common.validate_thinking_budget(thinking_budget)
         self.mock_mode = mock_mode
-        self.thinking_budget = thinking_budget
         self.preprocess_patches = preprocess_patches
         self.adversarial_judge = adversarial_judge
         self._http_opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirectHandler())
@@ -545,13 +490,8 @@ class GeminiWordCorrector:
         ]
         return "\n".join(prompt_lines)
 
-    def _apply_heuristic_ocr_fix(self, word: str, context: str) -> Tuple[str, str, str, str, List[str]]:
-        """
-        Adversarial rule-based OCR correction heuristic for offline mode or fallback.
-        Returns: (action, suggested_word, reason, verdict, form_artifacts_detected)
-        """
-        ctx = context or ""
-
+    @staticmethod
+    def _strip_form_element_artifact(word: str) -> Optional[_HeuristicOutcome]:
         # Comb box vertical divider ticks (e.g. '|Smith|', '|Smith', 'Smith|', '|1042')
         comb_stripped = word.strip("|!")
         if comb_stripped != word and comb_stripped:
@@ -571,6 +511,10 @@ class GeminiWordCorrector:
         if word in _PURE_NOISE_TOKENS:
             return "correct", "", f"Adversarial Judge: Isolated form border or scan speck artifact '{word}' purged.", "reject_form_noise", ["reject_form_noise"]
 
+        return None
+
+    @staticmethod
+    def _fix_ocr_token_heuristic(word: str, ctx: str, is_balanced: bool) -> Optional[_HeuristicOutcome]:
         # Exact dictionary rules for common OCR misrecognitions
         exact = _EXACT_OCR_CORRECTIONS.get(word)
         if exact is not None:
@@ -618,7 +562,6 @@ class GeminiWordCorrector:
             return "correct", word.replace(".", " "), f"Merged period in '{word}' separated into distinct words.", "correct_handwriting", []
 
         # Unmatched stray closing parentheses or brackets
-        is_balanced = (word.startswith("(") and word.endswith(")")) or (word.startswith("[") and word.endswith("]"))
         if not is_balanced and word.endswith((")", "),", ").", "]")) and "(" not in ctx and "[" not in ctx:
             cleaned_punct = _UNMATCHED_BRACKET_RE.sub("", word)
             if cleaned_punct != word and cleaned_punct:
@@ -628,19 +571,35 @@ class GeminiWordCorrector:
         if word.endswith(",") and len(word) > 1 and not _NUMERIC_COMMA_RE.match(word):
             return "correct", word[:-1], f"Trailing punctuation comma stripped from '{word}'.", "correct_form_artifact", ["outer_box_border"]
 
-        # Legitimate domain tokens and formatting
+        return None
+
+    @staticmethod
+    def _classify_approved_or_illegible(word: str, is_balanced: bool) -> _HeuristicOutcome:
         if word.startswith(("***", "---", "===")):
             return "approve", word, "Valid decorative receipt boundary delimiter line.", "approve_accurate", []
         if word in ("APPROVED", "Suite") or word.startswith("TXN-"):
             return "approve", word, "Legitimate status or address token verified within context.", "approve_accurate", []
         if is_balanced:
             return "approve", word, "Balanced parenthetical specification approved as-is.", "approve_accurate", []
-
-        # Truly illegible scribble or extreme noise
         if _ILLEGIBLE_SCRIBBLE_RE.match(word):
             return "uncertain", word, "Indecipherable ink scribble flagged for human verification.", "uncertain_illegible", ["image_noise"]
-
         return "approve", word, "Adversarial Judge: Confirmed valid token spelling corroborated by image strokes.", "approve_accurate", []
+
+    def _apply_heuristic_ocr_fix(self, word: str, context: str) -> _HeuristicOutcome:
+        """
+        Adversarial rule-based OCR correction heuristic for offline mode or fallback.
+        Returns: (action, suggested_word, reason, verdict, form_artifacts_detected)
+        """
+        form_fix = self._strip_form_element_artifact(word)
+        if form_fix is not None:
+            return form_fix
+
+        is_balanced = (word.startswith("(") and word.endswith(")")) or (word.startswith("[") and word.endswith("]"))
+        token_fix = self._fix_ocr_token_heuristic(word, context or "", is_balanced)
+        if token_fix is not None:
+            return token_fix
+
+        return self._classify_approved_or_illegible(word, is_balanced)
 
     def _require_api_key(self) -> None:
         if not self.api_key:
@@ -737,6 +696,7 @@ class GeminiWordCorrector:
         p_idx: int,
         thresh: float,
         start_index: int,
+        *,
         need_crop: bool,
         encode_b64: bool,
     ) -> Tuple[List[Dict[str, Any]], List[Tuple[int, int]]]:
@@ -753,33 +713,34 @@ class GeminiWordCorrector:
         decoded_page_img: Optional[Image.Image] = None
         attempted_decode = False
 
+        def crop_word(word_obj: Dict[str, Any]) -> Tuple[Optional[str], Optional[str], List[str]]:
+            nonlocal decoded_page_img, attempted_decode
+            if not page_img_uri or "bbox" not in word_obj:
+                return None, None, []
+            if not attempted_decode:
+                decoded_page_img = _decode_data_uri_image(page_img_uri)
+                attempted_decode = True
+            if decoded_page_img is None:
+                return None, None, []
+            return FormPatchPreprocessor.crop_dual_patch_from_image(
+                decoded_page_img,
+                word_obj["bbox"],
+                p_width,
+                p_height,
+                padding=6.0,
+                enable_preprocessing=self.preprocess_patches,
+                encode_b64=encode_b64,
+            )
+
         try:
             for w_idx, w in enumerate(words):
                 if not isinstance(w, dict):
                     continue
                 conf = w.get("confidence", 1.0)
-                if not _is_finite_number(conf) or conf >= thresh or w.get("human_corrected") or w.get("llm_corrected"):
+                if not _common.is_finite_number(conf) or conf >= thresh or w.get("human_corrected") or w.get("llm_corrected"):
                     continue
 
-                crop_b64 = None
-                enhanced_b64 = None
-                detected_artifacts: List[str] = []
-
-                if page_img_uri and "bbox" in w:
-                    if not attempted_decode:
-                        decoded_page_img = _decode_data_uri_image(page_img_uri)
-                        attempted_decode = True
-                    if decoded_page_img is not None:
-                        crop_b64, enhanced_b64, detected_artifacts = FormPatchPreprocessor.crop_dual_patch_from_image(
-                            decoded_page_img,
-                            w["bbox"],
-                            p_width,
-                            p_height,
-                            padding=6.0,
-                            enable_preprocessing=self.preprocess_patches,
-                            encode_b64=encode_b64,
-                        )
-
+                crop_b64, enhanced_b64, detected_artifacts = crop_word(w)
                 page_items.append({
                     "index": start_index + len(page_items),
                     "original_word": w.get("word", ""),
@@ -814,7 +775,12 @@ class GeminiWordCorrector:
 
         for p_idx, page in enumerate(pages):
             page_items, page_mapping = self._collect_page_review_items(
-                page, p_idx, thresh, len(items_to_review), need_crop, encode_b64
+                page,
+                p_idx,
+                thresh,
+                len(items_to_review),
+                need_crop=need_crop,
+                encode_b64=encode_b64,
             )
             items_to_review.extend(page_items)
             item_mapping.extend(page_mapping)
@@ -853,7 +819,7 @@ class GeminiWordCorrector:
 
         raw_meta = extraction_dict.get("metadata")
         meta_thresh = raw_meta.get("low_confidence_threshold", 0.85) if isinstance(raw_meta, dict) else 0.85
-        thresh = _validate_threshold(threshold if threshold is not None else meta_thresh)
+        thresh = _common.validate_threshold(threshold if threshold is not None else meta_thresh)
         items_to_review, item_mapping = self._collect_review_items(extraction_dict, thresh)
         if not items_to_review:
             return []
@@ -915,7 +881,7 @@ class GeminiWordCorrector:
             return entry
 
         raw_action = resp.get("action", "approve")
-        action = raw_action if raw_action in _VALID_ACTIONS else "uncertain"
+        action = raw_action if raw_action in _common.VALID_LLM_ACTIONS else "uncertain"
         raw_suggested = resp.get("suggested_word", orig_word)
         suggested = raw_suggested if isinstance(raw_suggested, str) else orig_word
         reason = cls._non_empty_str(resp.get("reason"), "Analyzed by Adversarial Gemini Judge.")
@@ -949,7 +915,7 @@ class GeminiWordCorrector:
         indexed_responses = {
             r["index"]: r
             for r in raw_results
-            if isinstance(r, dict) and _is_int(r.get("index"))
+            if isinstance(r, dict) and _common.is_int(r.get("index"))
         }
         return [
             self._enrich_single_suggestion(item, p_idx, w_idx, indexed_responses.get(i))
@@ -957,18 +923,18 @@ class GeminiWordCorrector:
         ]
 
     @staticmethod
-    def _normalize_suggestion(s: Any) -> Optional[Tuple[Dict[str, Any], int, int, Optional[str]]]:
-        """Validate a raw suggestion once and return (schema_item, page_index, word_index, raw_suggested_str)."""
+    def _normalize_suggestion(s: Any) -> Optional[_NormalizedSuggestion]:
+        """Validate a raw suggestion once and return a structured _NormalizedSuggestion."""
         if not isinstance(s, dict):
             return None
         page_num = s.get("page")
         word_idx = s.get("word_index")
-        if not _is_int(page_num) or page_num < 1 or not _is_int(word_idx) or word_idx < 0:
+        if not _common.is_int(page_num) or page_num < 1 or not _common.is_int(word_idx) or word_idx < 0:
             return None
 
         raw_p_idx = s.get("page_index")
-        p_idx = raw_p_idx if (_is_int(raw_p_idx) and raw_p_idx >= 0) else (page_num - 1)
-        action = s.get("action") if s.get("action") in _VALID_ACTIONS else "uncertain"
+        p_idx = raw_p_idx if (_common.is_int(raw_p_idx) and raw_p_idx >= 0) else (page_num - 1)
+        action = s.get("action") if s.get("action") in _common.VALID_LLM_ACTIONS else "uncertain"
         raw_suggested = s.get("suggested_word")
 
         clean_item: Dict[str, Any] = {
@@ -979,20 +945,22 @@ class GeminiWordCorrector:
             "action": action,
             "reason": str(s.get("reason", "")),
         }
-        if "confidence" in s and _is_finite_number(s["confidence"]):
+        if "confidence" in s and _common.is_finite_number(s["confidence"]):
             clean_item["confidence"] = s["confidence"]
         if "verdict" in s and isinstance(s["verdict"], str):
             clean_item["verdict"] = s["verdict"]
         if "form_artifacts_detected" in s and isinstance(s["form_artifacts_detected"], list):
             clean_item["form_artifacts_detected"] = [a for a in s["form_artifacts_detected"] if isinstance(a, str)]
 
-        return clean_item, p_idx, word_idx, (raw_suggested if isinstance(raw_suggested, str) else None)
+        return _NormalizedSuggestion(
+            schema_item=clean_item,
+            page_index=p_idx,
+            word_index=word_idx,
+            applied_word=raw_suggested if isinstance(raw_suggested, str) else None,
+        )
 
     @staticmethod
-    def _prune_and_summarize_page(
-        page: Dict[str, Any],
-        thresh: float,
-    ) -> Tuple[int, float, float, int, int, List[Dict[str, Any]]]:
+    def _prune_and_summarize_page(page: Dict[str, Any], thresh: float) -> _PageRollup:
         """Drop purged empty tokens from a page, update page fields, and return rollup counters."""
         kept_words: List[Dict[str, Any]] = []
         low_items: List[Dict[str, Any]] = []
@@ -1030,7 +998,14 @@ class GeminiWordCorrector:
         page["word_count"] = len(kept_words)
         page["text"] = " ".join(w["word"] for w in kept_words)
         page["mean_confidence"] = round(page_sum_conf / len(kept_words), 4) if kept_words else 1.0
-        return len(kept_words), page_sum_conf, page_min_conf, llm_corrected, llm_approved, low_items
+        return _PageRollup(
+            word_count=len(kept_words),
+            sum_confidence=page_sum_conf,
+            min_confidence=page_min_conf,
+            llm_corrected=llm_corrected,
+            llm_approved=llm_approved,
+            low_confidence_words=low_items,
+        )
 
     def _recompute_extraction_metrics(self, extraction_dict: Dict[str, Any]) -> None:
         """Prune purged noise words and recompute page/document metrics in a single pass."""
@@ -1047,14 +1022,14 @@ class GeminiWordCorrector:
         non_empty_page_texts: List[str] = []
 
         for page in pages:
-            w_count, p_sum, p_min, p_corr, p_appr, p_low = self._prune_and_summarize_page(page, thresh)
-            total_words += w_count
-            sum_conf += p_sum
-            if w_count and p_min < min_conf:
-                min_conf = p_min
-            llm_corrected_total += p_corr
-            llm_approved_total += p_appr
-            low_list.extend(p_low)
+            rollup = self._prune_and_summarize_page(page, thresh)
+            total_words += rollup.word_count
+            sum_conf += rollup.sum_confidence
+            if rollup.word_count and rollup.min_confidence < min_conf:
+                min_conf = rollup.min_confidence
+            llm_corrected_total += rollup.llm_corrected
+            llm_approved_total += rollup.llm_approved
+            low_list.extend(rollup.low_confidence_words)
             if page["text"].strip():
                 non_empty_page_texts.append(page["text"])
 
@@ -1080,28 +1055,28 @@ class GeminiWordCorrector:
         If auto_apply_all is True (direct auto-apply), updates word tokens, plain text, and metrics.
         """
         validated = [norm for s in suggestions if (norm := self._normalize_suggestion(s)) is not None]
-        extraction_dict["llm_suggestions"] = [item for item, _, _, _ in validated]
+        extraction_dict["llm_suggestions"] = [norm.schema_item for norm in validated]
 
         if not auto_apply_all:
             return extraction_dict
 
         pages = extraction_dict.get("pages", [])
-        for clean_item, p_idx, w_idx, suggested in validated:
-            if suggested is None or not (0 <= p_idx < len(pages)):
+        for norm in validated:
+            if norm.applied_word is None or not (0 <= norm.page_index < len(pages)):
                 continue
-            page_words = pages[p_idx].get("words", [])
-            if not (0 <= w_idx < len(page_words)):
+            page_words = pages[norm.page_index].get("words", [])
+            if not (0 <= norm.word_index < len(page_words)):
                 continue
 
-            w = page_words[w_idx]
+            w = page_words[norm.word_index]
             w.setdefault("original_word", w["word"])
-            w["suggested_word"] = suggested
+            w["suggested_word"] = norm.applied_word
             w["correction_source"] = self.model
-            w["correction_reason"] = clean_item["reason"]
+            w["correction_reason"] = norm.schema_item["reason"]
 
-            action = clean_item["action"]
-            if action == "correct" and suggested != w["word"]:
-                w["word"] = suggested
+            action = norm.schema_item["action"]
+            if action == "correct" and norm.applied_word != w["word"]:
+                w["word"] = norm.applied_word
                 w["confidence"] = 1.0
                 w["llm_corrected"] = True
             elif action == "approve":
@@ -1127,15 +1102,18 @@ def main() -> int:
 
     if not args.input.strip():
         parser.error("--input must not be empty")
-    for flag, val in (
-        ("--output", args.output),
-        ("--model", args.model),
-        ("--api-key", args.api_key),
-    ):
-        if val is not None and not val.strip():
-            parser.error(f"{flag} must not be empty")
-    if not (0 <= args.thinking_budget <= 8192):
-        parser.error(f"--thinking-budget must be in range [0, 8192], got {args.thinking_budget}")
+    _common.validate_cli_non_empty_flags(
+        parser,
+        (
+            ("--output", args.output),
+            ("--model", args.model),
+            ("--api-key", args.api_key),
+        ),
+    )
+    try:
+        _common.validate_thinking_budget(args.thinking_budget)
+    except ValueError as ex:
+        parser.error(str(ex))
 
     try:
         input_path = Path(args.input).expanduser()
@@ -1175,14 +1153,14 @@ def main() -> int:
     out_json = json.dumps(updated_data, indent=2, ensure_ascii=False, allow_nan=False)
     if args.output is not None:
         try:
-            out_path = Path(args.output).expanduser().resolve()
-            _atomic_write_text(out_path, out_json)
+            out_path = _common.normalize_output_path(args.output)
+            _common.atomic_write_text(out_path, out_json)
             logger.info("Saved corrected extraction to: %s", out_path)
         except OSError as ex:
             logger.error("Failed to save corrected extraction to '%s': %s", args.output, ex)
             return 1
     else:
-        _write_stdout_utf8(out_json)
+        _common.write_stdout_utf8(out_json)
 
     return 0
 
